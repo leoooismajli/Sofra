@@ -5,11 +5,45 @@
  * për mbrojtje të plotë nga SQL Injection.
  */
 
-define('DB_HOST', 'localhost');
-define('DB_NAME', 'sofra_db');
-define('DB_USER', 'root');
-define('DB_PASS', '');
-define('DB_CHARSET', 'utf8mb4');
+/**
+ * Lexon vlerën e parë të disponueshme nga variablat e mjedisit,
+ * ose kthen vlerën e paracaktuar nëse nuk është vendosur.
+ *
+ * @param string[] $keys
+ */
+function envValue(array $keys, string $default, bool $allowEmpty = false): string
+{
+    foreach ($keys as $key) {
+        $value = getenv($key);
+        if ($value === false) {
+            if (array_key_exists($key, $_ENV)) {
+                $value = $_ENV[$key];
+            } elseif (array_key_exists($key, $_SERVER)) {
+                $value = $_SERVER[$key];
+            }
+        }
+
+        if ($value === false || $value === null || !is_scalar($value)) {
+            continue;
+        }
+
+        $stringValue = (string) $value;
+        if ($stringValue === '' && !$allowEmpty) {
+            continue;
+        }
+
+        return $stringValue;
+    }
+
+    return $default;
+}
+
+define('DB_HOST', envValue(['DB_HOST', 'MYSQLHOST'], 'localhost'));
+define('DB_PORT', envValue(['DB_PORT', 'MYSQLPORT'], '3306'));
+define('DB_NAME', envValue(['DB_NAME', 'MYSQLDATABASE'], 'sofra_db'));
+define('DB_USER', envValue(['DB_USER', 'MYSQLUSER'], 'root'));
+define('DB_PASS', envValue(['DB_PASS', 'MYSQLPASSWORD'], '', true));
+define('DB_CHARSET', envValue(['DB_CHARSET'], 'utf8mb4'));
 
 /**
  * Kthen instancën e vetme PDO për lidhjen me MySQL.
@@ -25,8 +59,9 @@ function getDBConnection(): PDO
     }
 
     $dsn = sprintf(
-        'mysql:host=%s;dbname=%s;charset=%s',
+        'mysql:host=%s;port=%s;dbname=%s;charset=%s',
         DB_HOST,
+        DB_PORT,
         DB_NAME,
         DB_CHARSET
     );

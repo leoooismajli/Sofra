@@ -12,7 +12,17 @@ define('APP_NAME', 'Restorant "Sofra"');
 define('APP_TIMEZONE', 'Europe/Belgrade');
 
 // Çelësi sekret për enkriptimin AES-256-CBC (ndryshojeni në mjedis produksioni)
-define('APP_SECRET_KEY', 'sofra_ks_2026_sekret_super_i_sigurt_9f4b8c2a7d1e6035');
+$envSecretKey = getenv('APP_SECRET_KEY');
+if ($envSecretKey === false) {
+    $envSecretKey = $_ENV['APP_SECRET_KEY'] ?? ($_SERVER['APP_SECRET_KEY'] ?? '');
+}
+define(
+    'APP_SECRET_KEY',
+    (is_string($envSecretKey) && $envSecretKey !== '')
+        ? $envSecretKey
+        : 'sofra_ks_2026_sekret_super_i_sigurt_9f4b8c2a7d1e6035'
+);
+unset($envSecretKey);
 
 // Rrugët e dosjeve dhe skedarëve lokalë
 define('DATA_DIR', ROOT_PATH . '/data');

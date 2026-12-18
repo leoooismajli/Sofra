@@ -1,0 +1,14 @@
+.git
+.gitignore
+.gitattributes
+.dockerignore
+Dockerfile
+README.md
+database.sql
+.env
+.env.*
+.vscode
+Thumbs.db
+.DS_Store
+logs/*.log
+receipts/porosia_3.txt
