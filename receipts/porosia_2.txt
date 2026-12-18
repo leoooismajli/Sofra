@@ -1,0 +1,21 @@
+========================================================
+               RESTORANT "SOFRA" - FATURA               
+========================================================
+Nr. i Porosisë : #2
+Data & Ora     : 16 Dhjetor 2026, 13:44
+Statusi        : Në pritje
+Klienti        : Arbër Krasniqi
+Telefoni       : +383 49 200 300
+Adresa         : Rr. Nënë Tereza Nr. 24, Prishtinë
+Shënime        : Pa qepë në sallatë.
+Dërgesa rreth  : 14:19 (+35 minuta)
+--------------------------------------------------------
+Artikulli                    Sasia     Çmimi   Nëntotali
+--------------------------------------------------------
+Pica Sofra Speciale              1    7.20 €      7.20 €
+Sallatë Shope                    1    3.50 €      3.50 €
+Kafe Ekspres / Makiato           1    1.50 €      1.50 €
+--------------------------------------------------------
+TOTALI PËR PAGESË:                               12.20 €
+========================================================
+Ju faleminderit që zgjodhët Restorant "Sofra"! Ju bëftë mirë!

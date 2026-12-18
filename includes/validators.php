@@ -1,0 +1,201 @@
+<?php
+/**
+ * Moduli i filtrimit dhe validimit të të dhënave (PHP Filters & Advanced Filters).
+ * Përdor filter_input(), filter_var(), filter_input_array(),
+ * FILTER_VALIDATE_EMAIL, FILTER_VALIDATE_INT, FILTER_VALIDATE_FLOAT,
+ * FILTER_SANITIZE_SPECIAL_CHARS, FILTER_FLAG_STRIP_LOW,
+ * min_range/max_range dhe FILTER_VALIDATE_REGEXP.
+ */
+
+/**
+ * Pastron një tekst të zakonshëm duke larguar karakteret e kontrollit (STRIP_LOW)
+ * dhe duke koduar karakteret speciale HTML.
+ */
+function sanitizeText(?string $value): string
+{
+    $cleaned = filter_var(
+        trim((string) $value),
+        FILTER_SANITIZE_SPECIAL_CHARS,
+        FILTER_FLAG_STRIP_LOW
+    );
+
+    return $cleaned === false ? '' : $cleaned;
+}
+
+/**
+ * Validon formatin e email-it me FILTER_VALIDATE_EMAIL.
+ */
+function validateEmail(?string $email): ?string
+{
+    $trimmed = trim((string) $email);
+    $valid = filter_var($trimmed, FILTER_VALIDATE_EMAIL);
+
+    return $valid === false ? null : strtolower($valid);
+}
+
+/**
+ * Validon emrin e plotë në gjuhën shqipe me FILTER_VALIDATE_REGEXP
+ * duke hequr paraprakisht karakteret e kontrollit me FILTER_FLAG_STRIP_LOW.
+ */
+function validateAlbanianName(?string $name): ?string
+{
+    $stripped = filter_var(trim((string) $name), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW);
+    if ($stripped === false) {
+        return null;
+    }
+
+    $valid = filter_var($stripped, FILTER_VALIDATE_REGEXP, [
+        'options' => [
+            'regexp' => '/^[a-zA-ZëçËÇ\s\.\-\']{2,80}$/u',
+        ],
+    ]);
+
+    return $valid === false ? null : trim($valid);
+}
+
+/**
+ * Validon numrin e telefonit (formatet e Kosovës dhe Shqipërisë: +383..., 044..., 049..., +355...).
+ */
+function validatePhone(?string $phone): ?string
+{
+    $stripped = filter_var(trim((string) $phone), FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW);
+    if ($stripped === false) {
+        return null;
+    }
+
+    $valid = filter_var($stripped, FILTER_VALIDATE_REGEXP, [
+        'options' => [
+            'regexp' => '/^(\+?(383|355)|0)[0-9\s\-]{7,14}$/',
+        ],
+    ]);
+
+    return $valid === false ? null : trim($valid);
+}
+
+/**
+ * Validon sasinë e artikujve në shportë (1 deri në 50) me min_range dhe max_range.
+ */
+function validateQuantity(mixed $qty): ?int
+{
+    $valid = filter_var($qty, FILTER_VALIDATE_INT, [
+        'options' => [
+            'min_range' => 1,
+            'max_range' => 50,
+        ],
+    ]);
+
+    return $valid === false ? null : $valid;
+}
+
+/**
+ * Validon çmimin e artikullit (0.50 € deri në 500.00 €) me FILTER_VALIDATE_FLOAT dhe diapazon.
+ */
+function validatePrice(mixed $price): ?float
+{
+    $normalized = str_replace(',', '.', trim((string) $price));
+    $valid = filter_var($normalized, FILTER_VALIDATE_FLOAT, [
+        'options' => [
+            'min_range' => 0.50,
+            'max_range' => 500.00,
+        ],
+    ]);
+
+    return $valid === false ? null : round((float) $valid, 2);
+}
+
+/**
+ * Validon një ID pozitive (> 0) me FILTER_VALIDATE_INT.
+ */
+function validatePositiveInt(mixed $id): ?int
+{
+    $valid = filter_var($id, FILTER_VALIDATE_INT, [
+        'options' => [
+            'min_range' => 1,
+        ],
+    ]);
+
+    return $valid === false ? null : $valid;
+}
+
+/**
+ * Lexon dhe filtron në grup fushat e formularit të regjistrimit (filter_input_array).
+ */
+function filterRegistrationInput(): array
+{
+    $args = [
+        'full_name' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'email' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'phone' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'password' => FILTER_UNSAFE_RAW,
+        'password_confirm' => FILTER_UNSAFE_RAW,
+    ];
+
+    $data = filter_input_array(INPUT_POST, $args);
+    return is_array($data) ? $data : [];
+}
+
+/**
+ * Lexon dhe filtron në grup fushat e formularit të porosisë (checkout) me filter_input_array.
+ */
+function filterCheckoutInput(): array
+{
+    $args = [
+        'customer_name' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'phone' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'delivery_address' => [
+            'filter' => FILTER_SANITIZE_SPECIAL_CHARS,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'notes' => [
+            'filter' => FILTER_SANITIZE_SPECIAL_CHARS,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+    ];
+
+    $data = filter_input_array(INPUT_POST, $args);
+    return is_array($data) ? $data : [];
+}
+
+/**
+ * Lexon dhe filtron në grup fushat e formularit të menysë në panelin admin.
+ */
+function filterMenuItemInput(): array
+{
+    $args = [
+        'category_id' => [
+            'filter'  => FILTER_VALIDATE_INT,
+            'options' => ['min_range' => 1],
+        ],
+        'name' => [
+            'filter' => FILTER_SANITIZE_SPECIAL_CHARS,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'description' => [
+            'filter' => FILTER_SANITIZE_SPECIAL_CHARS,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'price' => [
+            'filter' => FILTER_UNSAFE_RAW,
+            'flags'  => FILTER_FLAG_STRIP_LOW,
+        ],
+        'is_available' => FILTER_VALIDATE_INT,
+    ];
+
+    $data = filter_input_array(INPUT_POST, $args);
+    return is_array($data) ? $data : [];
+}

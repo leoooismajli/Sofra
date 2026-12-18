@@ -1,0 +1,16 @@
+.env
+.vscode/
+Thumbs.db
+.DS_Store
+*.log
+logs/*
+!logs/.htaccess
+!logs/.gitkeep
+receipts/*
+!receipts/.htaccess
+!receipts/.gitkeep
+!receipts/porosia_1.txt
+!receipts/porosia_2.txt
+uploads/menu/*
+!uploads/menu/.htaccess
+!uploads/menu/.gitkeep

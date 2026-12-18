@@ -1,0 +1,22 @@
+========================================================
+               RESTORANT "SOFRA" - FATURA               
+========================================================
+Nr. i Porosisë : #1
+Data & Ora     : 14 Dhjetor 2026, 13:15
+Statusi        : E dorëzuar
+Klienti        : Arbër Krasniqi
+Telefoni       : +383 49 200 300
+Adresa         : Rr. Nënë Tereza Nr. 24, Prishtinë
+Shënime        : Ju lutem shtoni bukë të ngrohtë.
+Dërgesa rreth  : 13:50 (+35 minuta)
+--------------------------------------------------------
+Artikulli                    Sasia     Çmimi   Nëntotali
+--------------------------------------------------------
+Tavë Kosi Tradicionale           1    7.50 €      7.50 €
+Qebapë të Shtëpisë (10 c…        1    5.50 €      5.50 €
+Ujë Natyral / i Gazuar 0…        1    1.20 €      1.20 €
+Kafe Ekspres / Makiato           1    1.50 €      1.50 €
+--------------------------------------------------------
+TOTALI PËR PAGESË:                               15.70 €
+========================================================
+Ju faleminderit që zgjodhët Restorant "Sofra"! Ju bëftë mirë!

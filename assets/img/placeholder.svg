@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" role="img" aria-label="Restorant Sofra">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7efe5"/>
+      <stop offset="100%" stop-color="#ebd9c5"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <circle cx="320" cy="185" r="102" fill="#ffffff" stroke="#9e2a2b" stroke-width="6"/>
+  <circle cx="320" cy="185" r="78" fill="none" stroke="#d4a373" stroke-width="2" stroke-dasharray="6 5"/>
+  <path d="M275 140 v90 M265 140 v34 c0 10 20 10 20 0 v-34" fill="none" stroke="#9e2a2b" stroke-width="5" stroke-linecap="round"/>
+  <path d="M365 140 v90 M365 140 c12 0 18 22 0 42" fill="none" stroke="#9e2a2b" stroke-width="5" stroke-linecap="round"/>
+  <text x="320" y="330" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="24" font-weight="700" fill="#7a1c1d">
+    Restorant "Sofra"
+  </text>
+  <text x="320" y="358" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" fill="#6b5f5b">
+    Ushqime tradicionale &amp; pije të freskëta
+  </text>
+</svg>
