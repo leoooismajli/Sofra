@@ -50,12 +50,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
-                if ((int) $rawQty === 0) {
+                if (is_array($rawQty)) {
+                    setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
+                    redirectTo('cart.php');
+                }
+
+                $parsedQty = filter_var(trim((string) $rawQty), FILTER_VALIDATE_INT);
+                if ($parsedQty === false) {
+                    setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
+                    redirectTo('cart.php');
+                }
+
+                if ($parsedQty === 0) {
                     removeCartItem($itemId);
                     continue;
                 }
 
-                $validQty = validateQuantity($rawQty);
+                $validQty = validateQuantity($parsedQty);
                 if ($validQty === null) {
                     setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
                     redirectTo('cart.php');
@@ -128,7 +139,9 @@ include __DIR__ . '/includes/header.php';
                                     <div class="cart-item-cell">
                                         <img src="<?= e(getMenuImageUrl($item['image_path'] ?? null)) ?>"
                                              alt="<?= e($item['name']) ?>"
-                                             class="cart-thumb">
+                                             class="cart-thumb"
+                                             loading="lazy"
+                                             decoding="async">
                                         <strong><?= e($item['name']) ?></strong>
                                     </div>
                                 </td>

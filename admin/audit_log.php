@@ -16,22 +16,53 @@ if (!in_array($tableFilter, $allowedTables, true)) {
     $tableFilter = '';
 }
 
+$perPage = 25;
+$page = validatePositiveInt(filter_input(INPUT_GET, 'page', FILTER_UNSAFE_RAW)) ?? 1;
+
+if ($tableFilter !== '') {
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM audit_log WHERE table_name = ?');
+    $countStmt->execute([$tableFilter]);
+    $totalRows = (int) $countStmt->fetchColumn();
+} else {
+    $totalRows = (int) $pdo->query('SELECT COUNT(*) FROM audit_log')->fetchColumn();
+}
+
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+
 if ($tableFilter !== '') {
     $stmt = $pdo->prepare(
         'SELECT id, table_name, record_id, action_type, old_value, new_value, changed_at
          FROM audit_log
          WHERE table_name = ?
-         ORDER BY changed_at DESC, id DESC'
+         ORDER BY changed_at DESC, id DESC
+         LIMIT ? OFFSET ?'
     );
-    $stmt->execute([$tableFilter]);
+    $stmt->bindValue(1, $tableFilter, PDO::PARAM_STR);
+    $stmt->bindValue(2, $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+    $stmt->execute();
 } else {
-    $stmt = $pdo->query(
+    $stmt = $pdo->prepare(
         'SELECT id, table_name, record_id, action_type, old_value, new_value, changed_at
          FROM audit_log
-         ORDER BY changed_at DESC, id DESC'
+         ORDER BY changed_at DESC, id DESC
+         LIMIT ? OFFSET ?'
     );
+    $stmt->bindValue(1, $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+    $stmt->execute();
 }
 $logs = $stmt->fetchAll();
+
+$buildAuditPageUrl = static function (int $targetPage) use ($tableFilter): string {
+    $params = ['page' => $targetPage];
+    if ($tableFilter !== '') {
+        $params['table'] = $tableFilter;
+    }
+    return url('admin/audit_log.php?' . http_build_query($params));
+};
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -105,6 +136,18 @@ include __DIR__ . '/../includes/header.php';
                 </tbody>
             </table>
         </div>
+
+        <?php if ($totalPages > 1): ?>
+            <nav class="pagination" aria-label="Faqëzimi i historikut">
+                <?php if ($page > 1): ?>
+                    <a href="<?= e($buildAuditPageUrl($page - 1)) ?>" class="btn btn-outline btn-sm">← Prapa</a>
+                <?php endif; ?>
+                <span class="pagination-info">Faqja <?= e($page) ?> nga <?= e($totalPages) ?></span>
+                <?php if ($page < $totalPages): ?>
+                    <a href="<?= e($buildAuditPageUrl($page + 1)) ?>" class="btn btn-outline btn-sm">Përpara →</a>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
     <?php endif; ?>
 </section>
 

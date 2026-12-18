@@ -14,10 +14,17 @@ if (isLoggedIn()) {
 $pageTitle = 'Kyçu';
 $errors = [];
 
-// Lexon cookie-n e enkriptuar "Mbaj mend" nëse ekziston
-$rememberedEmail = getEncryptedCookie('remember_email');
-$emailValue = $rememberedEmail ?? '';
-$rememberChecked = ($rememberedEmail !== null);
+$isLoggedOut = isset($_GET['logged_out']);
+
+// Lexon cookie-n e enkriptuar "Mbaj mend" nëse përdoruesi nuk sapo është çkyçur
+if ($isLoggedOut) {
+    $emailValue = '';
+    $rememberChecked = false;
+} else {
+    $rememberedEmail = getEncryptedCookie('remember_email');
+    $emailValue = $rememberedEmail ?? '';
+    $rememberChecked = ($rememberedEmail !== null);
+}
 
 if (filter_input(INPUT_GET, 'logged_out', FILTER_VALIDATE_INT) === 1) {
     $infoLogout = 'Jeni çkyçur me sukses nga llogaria juaj.';
@@ -92,7 +99,7 @@ include __DIR__ . '/includes/header.php';
             </div>
         <?php endif; ?>
 
-        <form action="<?= e(url('login.php')) ?>" method="post" class="stacked-form">
+        <form action="<?= e(url('login.php')) ?>" method="post" class="stacked-form" autocomplete="off">
             <?= csrfField() ?>
 
             <div class="form-group">
@@ -102,6 +109,7 @@ include __DIR__ . '/includes/header.php';
                        name="email"
                        value="<?= e($emailValue) ?>"
                        placeholder="shembull@sofra.ks"
+                       autocomplete="off"
                        required>
             </div>
 
@@ -110,6 +118,8 @@ include __DIR__ . '/includes/header.php';
                 <input type="password"
                        id="password"
                        name="password"
+                       value=""
+                       autocomplete="<?= $isLoggedOut ? 'new-password' : 'off' ?>"
                        required>
             </div>
 

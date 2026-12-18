@@ -73,13 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $orderCreatedId = 0;
 
         try {
-            $pdo->beginTransaction();
-
-            // Verifikon disponueshmërinë dhe çmimet reale nga databaza
-            $itemStmt = $pdo->prepare('SELECT id, name, price, is_available FROM menu_items WHERE id = ? LIMIT 1');
-            $verifiedItems = [];
-            $calculatedTotal = 0.0;
-
+            // Validon artikujt e shportës dhe përgatit ID-të për lexim të grupuar
+            $cartEntries = [];
+            $itemIds = [];
             foreach ($cartItems as $cartItem) {
                 $itemId = validatePositiveInt($cartItem['id'] ?? 0);
                 $qty = validateQuantity($cartItem['qty'] ?? 0);
@@ -87,24 +83,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new OrderException('Artikull ose sasi e pavlefshme në shportë.');
                 }
 
-                $itemStmt->execute([$itemId]);
-                $dbItem = $itemStmt->fetch();
+                $cartEntries[] = [
+                    'id'   => $itemId,
+                    'qty'  => $qty,
+                    'name' => (string) ($cartItem['name'] ?? 'I panjohur'),
+                ];
+                $itemIds[$itemId] = $itemId;
+            }
+            $uniqueItemIds = array_values($itemIds);
+
+            $pdo->beginTransaction();
+
+            // Verifikon disponueshmërinë dhe çmimet reale me një query të vetme të grupuar
+            $placeholders = implode(',', array_fill(0, count($uniqueItemIds), '?'));
+            $itemsStmt = $pdo->prepare(
+                "SELECT id, name, price, is_available
+                 FROM menu_items
+                 WHERE id IN ({$placeholders})"
+            );
+            $itemsStmt->execute($uniqueItemIds);
+            $dbItemsById = [];
+            foreach ($itemsStmt->fetchAll() as $row) {
+                $dbItemsById[(int) $row['id']] = $row;
+            }
+
+            $verifiedItems = [];
+            $calculatedTotal = 0.0;
+
+            foreach ($cartEntries as $entry) {
+                $dbItem = $dbItemsById[$entry['id']] ?? null;
                 if (!$dbItem || (int) $dbItem['is_available'] !== 1) {
                     throw new OrderException(sprintf(
                         'Artikulli "%s" nuk është më në dispozicion. Ju lutem përditësoni shportën.',
-                        (string) ($cartItem['name'] ?? 'I panjohur')
+                        $entry['name']
                     ));
                 }
 
                 $unitPrice = (float) $dbItem['price'];
-                $subtotal = round($unitPrice * $qty, 2);
+                $subtotal = round($unitPrice * $entry['qty'], 2);
                 $calculatedTotal += $subtotal;
 
                 $verifiedItems[] = [
                     'id'       => (int) $dbItem['id'],
                     'name'     => (string) $dbItem['name'],
                     'price'    => $unitPrice,
-                    'qty'      => $qty,
+                    'qty'      => $entry['qty'],
                     'subtotal' => $subtotal,
                 ];
             }
@@ -151,23 +174,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
             }
 
-            // Gjeneron faturën tekstuale në receipts/porosia_<id>.txt
-            $receiptFilename = createOrderReceipt([
-                'id'               => $orderCreatedId,
-                'customer_name'    => $customerName,
-                'phone'            => $phone,
-                'delivery_address' => $deliveryAddress,
-                'notes'            => $notes,
-                'total_price'      => $calculatedTotal,
-                'status'           => $initialStatus,
-                'created_at'       => $createdAt,
-            ], $verifiedItems);
-
-            // Përditëson emrin e skedarit të faturës në bazën e të dhënave
+            // Përditëson emrin e skedarit të faturës brenda transaksionit (shkrimi në disk kryhet pas commit)
+            $receiptFilename = "porosia_{$orderCreatedId}.txt";
             $updateReceiptStmt = $pdo->prepare('UPDATE orders SET receipt_file = ? WHERE id = ?');
             $updateReceiptStmt->execute([$receiptFilename, $orderCreatedId]);
 
             $pdo->commit();
+
+            // Gjeneron faturën tekstuale pas commit që të mos mbahen lock-et e DB gjatë I/O në disk
+            $receiptCreated = false;
+            try {
+                createOrderReceipt([
+                    'id'               => $orderCreatedId,
+                    'customer_name'    => $customerName,
+                    'phone'            => $phone,
+                    'delivery_address' => $deliveryAddress,
+                    'notes'            => $notes,
+                    'total_price'      => $calculatedTotal,
+                    'status'           => $initialStatus,
+                    'created_at'       => $createdAt,
+                ], $verifiedItems);
+                $receiptCreated = true;
+            } catch (Throwable $receiptError) {
+                logAppError(
+                    'RECEIPT_WRITE_ERROR',
+                    $receiptError->getMessage(),
+                    $receiptError->getFile(),
+                    $receiptError->getLine()
+                );
+            }
 
             // Regjistron përmbledhjen në logs/orders.log
             appendOrderLog($orderCreatedId, $customerName, $calculatedTotal, $initialStatus);
@@ -184,7 +219,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             clearCart();
-            setFlash('success', "Porosia #{$orderCreatedId} u regjistrua me sukses! Fatura juaj u gjenerua.");
+            if ($receiptCreated) {
+                setFlash('success', "Porosia #{$orderCreatedId} u regjistrua me sukses! Fatura juaj u gjenerua.");
+            } else {
+                setFlash('success', "Porosia #{$orderCreatedId} u regjistrua me sukses! Fatura nuk mundi të gjenerohet për momentin.");
+            }
             redirectTo('my_orders.php');
         } catch (OrderException $e) {
             if ($pdo->inTransaction()) {
@@ -240,7 +279,7 @@ include __DIR__ . '/includes/header.php';
 <div class="checkout-grid">
     <section class="card">
         <h2>Të dhënat e Dërgesës</h2>
-        <form action="<?= e(url('checkout.php')) ?>" method="post" class="stacked-form">
+        <form id="checkout-form" action="<?= e(url('checkout.php')) ?>" method="post" class="stacked-form">
             <?= csrfField() ?>
 
             <div class="form-group">
@@ -280,7 +319,7 @@ include __DIR__ . '/includes/header.php';
                           placeholder="P.sh. Pa qepë, kati i 3-të, thirrni në arritje..."><?= e($formData['notes']) ?></textarea>
             </div>
 
-            <button type="submit" class="btn btn-primary btn-block">Konfirmo dhe Dërgo Porosinë</button>
+            <button id="checkout-submit-btn" type="submit" class="btn btn-primary btn-block">Konfirmo dhe Dërgo Porosinë</button>
         </form>
     </section>
 
@@ -307,5 +346,23 @@ include __DIR__ . '/includes/header.php';
         <a href="<?= e(url('cart.php')) ?>" class="btn btn-outline btn-block">Ndrysho Shportën</a>
     </aside>
 </div>
+
+<script>
+(function () {
+    var form = document.getElementById('checkout-form');
+    var btn = document.getElementById('checkout-submit-btn');
+    if (!form || !btn) {
+        return;
+    }
+    form.addEventListener('submit', function () {
+        if (form.dataset.submitting === '1') {
+            return;
+        }
+        form.dataset.submitting = '1';
+        btn.disabled = true;
+        btn.textContent = 'Duke dërguar...';
+    });
+})();
+</script>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

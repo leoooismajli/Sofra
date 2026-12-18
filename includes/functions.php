@@ -105,7 +105,7 @@ function requireValidCsrf(): void
         $referer = $_SERVER['HTTP_REFERER'] ?? '';
         $parsedPath = parse_url($referer, PHP_URL_PATH) ?? '';
         $parsedQuery = parse_url($referer, PHP_URL_QUERY);
-        if ($parsedPath !== '' && str_starts_with($parsedPath, BASE_URL . '/')) {
+        if ($parsedPath !== '' && !str_starts_with($parsedPath, '//') && str_starts_with($parsedPath, BASE_URL . '/')) {
             $safeTarget = $parsedPath . ($parsedQuery ? '?' . $parsedQuery : '');
             header('Location: ' . str_replace(["\r", "\n"], '', $safeTarget));
             exit;
@@ -178,6 +178,7 @@ function setEncryptedCookie(string $name, string $plainValue, int $days = 30): v
     setcookie($name, $encrypted, [
         'expires'  => time() + ($days * 86400),
         'path'     => getCookiePath(),
+        'secure'   => isHttpsRequest(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -196,6 +197,7 @@ function deleteAppCookie(string $name): void
     setcookie($name, '', [
         'expires'  => time() - 3600,
         'path'     => getCookiePath(),
+        'secure'   => isHttpsRequest(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -425,15 +427,24 @@ function saveDailyNotice(string $content): bool
         mkdir(DATA_DIR, 0755, true);
     }
 
-    $handle = fopen(NOTICE_FILE, 'w');
+    $handle = fopen(NOTICE_FILE, 'c');
     if ($handle === false) {
         return false;
     }
 
-    $written = fwrite($handle, trim($content) . PHP_EOL);
-    fclose($handle);
-
-    return $written !== false;
+    try {
+        if (!flock($handle, LOCK_EX)) {
+            return false;
+        }
+        ftruncate($handle, 0);
+        rewind($handle);
+        $written = fwrite($handle, trim($content) . PHP_EOL);
+        fflush($handle);
+        return $written !== false;
+    } finally {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
 }
 
 /**
@@ -451,12 +462,15 @@ function createOrderReceipt(array $orderData, array $items): string
     $filename = "porosia_{$orderId}.txt";
     $filePath = RECEIPTS_DIR . '/' . $filename;
 
-    $handle = fopen($filePath, 'w');
+    $handle = fopen($filePath, 'c');
     if ($handle === false) {
         throw new OrderException('Nuk u arrit të krijohet skedari i faturës.');
     }
 
     try {
+        if (!flock($handle, LOCK_EX)) {
+            throw new OrderException('Nuk u arrit të merret kyçi për shkrimin e faturës.');
+        }
         $sep = str_repeat('=', 56) . PHP_EOL;
         $line = str_repeat('-', 56) . PHP_EOL;
 
@@ -495,10 +509,14 @@ function createOrderReceipt(array $orderData, array $items): string
         $content .= $sep;
         $content .= "Ju faleminderit që zgjodhët Restorant \"Sofra\"! Ju bëftë mirë!" . PHP_EOL;
 
+        ftruncate($handle, 0);
+        rewind($handle);
         if (fwrite($handle, $content) === false) {
             throw new OrderException('Gabim gjatë shkrimit të përmbajtjes së faturës.');
         }
+        fflush($handle);
     } finally {
+        flock($handle, LOCK_UN);
         fclose($handle);
     }
 
@@ -530,8 +548,15 @@ function appendOrderLog(int $orderId, string $customerName, float $totalPrice, s
         PHP_EOL
     );
 
-    fwrite($handle, $logLine);
-    fclose($handle);
+    try {
+        if (flock($handle, LOCK_EX)) {
+            fwrite($handle, $logLine);
+            fflush($handle);
+        }
+    } finally {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
 }
 
 /**
@@ -565,9 +590,6 @@ function handleMenuImageUpload(array $file): ?string
     // Kontroll i dyfishtë i llojit real MIME përmes finfo dhe getimagesize()
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $realMime = $finfo !== false ? finfo_file($finfo, $file['tmp_name']) : false;
-    if ($finfo !== false) {
-        finfo_close($finfo);
-    }
 
     if ($realMime === false || !in_array($realMime, ALLOWED_IMAGE_MIMES, true)) {
         throw new UploadException('Përmbajtja reale e skedarit nuk korrespondon me një imazh të lejuar.');

@@ -104,7 +104,9 @@ include __DIR__ . '/includes/header.php';
                 <article class="menu-card">
                     <div class="menu-card-image">
                         <img src="<?= e(getMenuImageUrl($item['image_path'])) ?>"
-                             alt="<?= e($item['name']) ?>">
+                             alt="<?= e($item['name']) ?>"
+                             loading="lazy"
+                             decoding="async">
                         <span class="category-badge"><?= e($item['category_name']) ?></span>
                     </div>
                     <div class="menu-card-body">

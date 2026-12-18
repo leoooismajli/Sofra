@@ -43,7 +43,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($itemId !== null) {
             $stmt = $pdo->prepare('UPDATE menu_items SET is_available = IF(is_available = 1, 0, 1) WHERE id = ?');
             $stmt->execute([$itemId]);
-            setFlash('success', 'Disponueshmëria e artikullit u përditësua (ndryshimi u regjistrua nga Trigger-i).');
+            if ($stmt->rowCount() > 0) {
+                setFlash('success', 'Disponueshmëria e artikullit u përditësua (ndryshimi u regjistrua nga Trigger-i).');
+            } else {
+                setFlash('error', 'Artikulli i zgjedhur nuk ekziston.');
+            }
         }
         redirectTo('admin/manage_menu.php');
     }
@@ -58,10 +62,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $delStmt = $pdo->prepare('DELETE FROM menu_items WHERE id = ?');
             $delStmt->execute([$itemId]);
 
-            if ($row && !empty($row['image_path'])) {
-                deleteMenuImage((string) $row['image_path']);
+            if ($delStmt->rowCount() > 0) {
+                if ($row && !empty($row['image_path'])) {
+                    deleteMenuImage((string) $row['image_path']);
+                }
+                setFlash('info', 'Artikulli u fshi nga menyja dhe veprimi u regjistrua në historik.');
+            } else {
+                setFlash('error', 'Artikulli i zgjedhur nuk ekziston.');
             }
-            setFlash('info', 'Artikulli u fshi nga menyja dhe veprimi u regjistrua në historik.');
         }
         redirectTo('admin/manage_menu.php');
     }
@@ -300,7 +308,9 @@ include __DIR__ . '/../includes/header.php';
                         <td>
                             <img src="<?= e(getMenuImageUrl($item['image_path'])) ?>"
                                  alt="<?= e($item['name']) ?>"
-                                 class="cart-thumb">
+                                 class="cart-thumb"
+                                 loading="lazy"
+                                 decoding="async">
                         </td>
                         <td>
                             <strong><?= e($item['name']) ?></strong><br>

@@ -35,10 +35,10 @@ function logAppError(string $level, string $message, string $file = '', int $lin
     $location = $file !== '' ? sprintf(' në %s:%d', $file, $line) : '';
     $entry = sprintf("[%s] [%s] %s%s%s", $timestamp, $level, $message, $location, PHP_EOL);
 
-    $handle = @fopen($logFile, 'a');
-    if ($handle !== false) {
-        fwrite($handle, $entry);
-        fclose($handle);
+    @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
+
+    if (getenv('RAILWAY_ENVIRONMENT') !== false || getenv('MYSQLHOST') !== false) {
+        @file_put_contents('php://stderr', $entry);
     }
 }
 

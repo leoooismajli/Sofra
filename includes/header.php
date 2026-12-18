@@ -11,7 +11,7 @@ $flash = getFlash();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= e($pageTitle) ?> — <?= e(APP_NAME) ?></title>
-    <link rel="stylesheet" href="<?= e(url('assets/css/style.css')) ?>">
+    <link rel="stylesheet" href="<?= e(url('assets/css/style.css')) ?>?v=<?= e(@filemtime(ROOT_PATH . '/assets/css/style.css') ?: '1') ?>">
 </head>
 <body>
     <?php include __DIR__ . '/nav.php'; ?>

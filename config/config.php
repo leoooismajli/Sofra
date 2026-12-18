@@ -67,3 +67,26 @@ function detectBaseUrl(): string
 if (!defined('BASE_URL')) {
     define('BASE_URL', detectBaseUrl());
 }
+
+/**
+ * Kontrollon nëse kërkesa po shërbehet përmes HTTPS (edhe pas reverse proxy si Railway).
+ */
+function isHttpsRequest(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+        return true;
+    }
+
+    if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443) {
+        return true;
+    }
+
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+        $forwardedProto = strtolower(trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_PROTO'])[0]));
+        if ($forwardedProto === 'https') {
+            return true;
+        }
+    }
+
+    return false;
+}

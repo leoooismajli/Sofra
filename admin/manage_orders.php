@@ -42,24 +42,55 @@ if (!in_array($statusFilter, $allowedStatuses, true)) {
     $statusFilter = '';
 }
 
+$perPage = 25;
+$page = validatePositiveInt(filter_input(INPUT_GET, 'page', FILTER_UNSAFE_RAW)) ?? 1;
+
+if ($statusFilter !== '') {
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM orders WHERE status = ?');
+    $countStmt->execute([$statusFilter]);
+    $totalRows = (int) $countStmt->fetchColumn();
+} else {
+    $totalRows = (int) $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+}
+
+$totalPages = max(1, (int) ceil($totalRows / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+
 if ($statusFilter !== '') {
     $ordersStmt = $pdo->prepare(
         'SELECT o.*, u.email AS user_email
          FROM orders o
          INNER JOIN users u ON u.id = o.user_id
          WHERE o.status = ?
-         ORDER BY o.created_at DESC, o.id DESC'
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT ? OFFSET ?'
     );
-    $ordersStmt->execute([$statusFilter]);
+    $ordersStmt->bindValue(1, $statusFilter, PDO::PARAM_STR);
+    $ordersStmt->bindValue(2, $perPage, PDO::PARAM_INT);
+    $ordersStmt->bindValue(3, $offset, PDO::PARAM_INT);
+    $ordersStmt->execute();
 } else {
-    $ordersStmt = $pdo->query(
+    $ordersStmt = $pdo->prepare(
         'SELECT o.*, u.email AS user_email
          FROM orders o
          INNER JOIN users u ON u.id = o.user_id
-         ORDER BY o.created_at DESC, o.id DESC'
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT ? OFFSET ?'
     );
+    $ordersStmt->bindValue(1, $perPage, PDO::PARAM_INT);
+    $ordersStmt->bindValue(2, $offset, PDO::PARAM_INT);
+    $ordersStmt->execute();
 }
 $orders = $ordersStmt->fetchAll();
+
+$buildOrdersPageUrl = static function (int $targetPage) use ($statusFilter): string {
+    $params = ['page' => $targetPage];
+    if ($statusFilter !== '') {
+        $params['status'] = $statusFilter;
+    }
+    return url('admin/manage_orders.php?' . http_build_query($params));
+};
 
 // Ngarkon artikujt për porositë e shfaqura
 $itemsByOrder = [];
@@ -179,6 +210,18 @@ include __DIR__ . '/../includes/header.php';
                 </tbody>
             </table>
         </div>
+
+        <?php if ($totalPages > 1): ?>
+            <nav class="pagination" aria-label="Faqëzimi i porosive">
+                <?php if ($page > 1): ?>
+                    <a href="<?= e($buildOrdersPageUrl($page - 1)) ?>" class="btn btn-outline btn-sm">← Prapa</a>
+                <?php endif; ?>
+                <span class="pagination-info">Faqja <?= e($page) ?> nga <?= e($totalPages) ?></span>
+                <?php if ($page < $totalPages): ?>
+                    <a href="<?= e($buildOrdersPageUrl($page + 1)) ?>" class="btn btn-outline btn-sm">Përpara →</a>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 

@@ -22,6 +22,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => BASE_URL !== '' ? BASE_URL . '/' : '/',
+        'secure'   => isHttpsRequest(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);

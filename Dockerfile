@@ -1,7 +1,7 @@
 FROM php:8.2-apache
 
 RUN docker-php-ext-install pdo_mysql \
-    && a2enmod rewrite
+    && a2enmod rewrite expires headers
 
 RUN { \
         echo 'upload_max_filesize=8M'; \
@@ -29,6 +29,15 @@ RUN { \
         echo '<Directory /var/www/html/includes>'; \
         echo '    Require all denied'; \
         echo '</Directory>'; \
+        echo ''; \
+        echo 'Header always set X-Content-Type-Options "nosniff"'; \
+        echo 'Header always set X-Frame-Options "SAMEORIGIN"'; \
+        echo 'Header always set Referrer-Policy "strict-origin-when-cross-origin"'; \
+        echo ''; \
+        echo '<LocationMatch "^/(assets|uploads/menu)/">'; \
+        echo '    ExpiresActive On'; \
+        echo '    Header set Cache-Control "public, max-age=604800"'; \
+        echo '</LocationMatch>'; \
     } > /etc/apache2/conf-available/sofra.conf \
     && a2enconf sofra
 
