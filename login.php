@@ -128,14 +128,6 @@ include __DIR__ . '/includes/header.php';
         <p class="auth-switch">
             Nuk keni llogari? <a href="<?= e(url('register.php')) ?>">Regjistrohuni këtu</a>
         </p>
-
-        <div class="demo-box">
-            <strong>Llogari Demo për testim:</strong>
-            <ul>
-                <li><strong>Klient:</strong> <code>klient@sofra.ks</code> / <code>Klient123!</code></li>
-                <li><strong>Admin:</strong> <code>admin@sofra.ks</code> / <code>Admin123!</code></li>
-            </ul>
-        </div>
     </section>
 </div>
 
