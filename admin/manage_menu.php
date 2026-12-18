@@ -35,6 +35,10 @@ $formData = [
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (empty($_POST) && empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        setFlash('error', 'Skedari i ngarkuar tejkalon madhësinë maksimale të lejuar (2 MB).');
+        redirectTo('admin/manage_menu.php');
+    }
     requireValidCsrf();
     $action = filter_input(INPUT_POST, 'action', FILTER_SANITIZE_SPECIAL_CHARS, FILTER_FLAG_STRIP_LOW) ?? '';
 

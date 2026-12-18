@@ -30,6 +30,9 @@ RUN { \
         echo '    Require all denied'; \
         echo '</Directory>'; \
         echo ''; \
+        echo 'ServerTokens Prod'; \
+        echo 'ServerSignature Off'; \
+        echo ''; \
         echo 'Header always set X-Content-Type-Options "nosniff"'; \
         echo 'Header always set X-Frame-Options "SAMEORIGIN"'; \
         echo 'Header always set Referrer-Policy "strict-origin-when-cross-origin"'; \

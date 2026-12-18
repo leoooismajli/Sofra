@@ -166,6 +166,26 @@ function requireAdmin(): void
         setFlash('error', 'Nuk keni leje të mjaftueshme për këtë faqe.');
         redirectTo('index.php');
     }
+
+    global $pdo;
+    $stmt = $pdo->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute([(int) $_SESSION['user_id']]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        $_SESSION['cart'] = [];
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        setFlash('error', 'Llogaria juaj nuk u gjet më. Ju lutemi kyçuni përsëri.');
+        redirectTo('login.php');
+    }
+
+    if (($row['role'] ?? '') !== 'admin') {
+        $_SESSION['role'] = (string) $row['role'];
+        setFlash('error', 'Nuk keni leje të mjaftueshme për këtë faqe.');
+        redirectTo('index.php');
+    }
 }
 
 /* ============================================================================
