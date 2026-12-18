@@ -272,7 +272,7 @@ include __DIR__ . '/includes/header.php';
 
 <?php if ($prefilledFromCookie && $_SERVER['REQUEST_METHOD'] === 'GET'): ?>
     <div class="alert alert-info">
-        Të dhënat e dërgesës së fundit u plotësuan automatikisht nga cookie i enkriptuar (AES-256-CBC).
+        Të dhënat e dërgesës së fundit u plotësuan automatikisht.
     </div>
 <?php endif; ?>
 

@@ -129,7 +129,7 @@ include __DIR__ . '/includes/header.php';
                        name="remember_me"
                        value="1"
                        <?= $rememberChecked ? 'checked' : '' ?>>
-                <label for="remember_me">Mbaj mend email-in tim (ruhet në cookie të enkriptuar)</label>
+                <label for="remember_me">Mbaj mend email-in tim</label>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block">Kyçu</button>

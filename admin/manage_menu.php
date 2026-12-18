@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare('UPDATE menu_items SET is_available = IF(is_available = 1, 0, 1) WHERE id = ?');
             $stmt->execute([$itemId]);
             if ($stmt->rowCount() > 0) {
-                setFlash('success', 'Disponueshmëria e artikullit u përditësua (ndryshimi u regjistrua nga Trigger-i).');
+                setFlash('success', 'Disponueshmëria e artikullit u përditësua.');
             } else {
                 setFlash('error', 'Artikulli i zgjedhur nuk ekziston.');
             }
@@ -189,7 +189,7 @@ include __DIR__ . '/../includes/header.php';
 <section class="page-head">
     <div>
         <h1>Menaxhimi i Menysë</h1>
-        <p>Shtoni, redaktoni ose fshini ushqime dhe pije. Ndryshimet regjistrohen automatikisht nga MySQL Triggers.</p>
+        <p>Shtoni, redaktoni ose fshini ushqime dhe pije. Ndryshimet regjistrohen automatikisht në historik.</p>
     </div>
 </section>
 

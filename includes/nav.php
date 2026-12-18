@@ -48,7 +48,7 @@ $navItems = [
         'roles' => ['admin'],
     ],
     [
-        'label' => 'Historiku (Triggers)',
+        'label' => 'Historiku',
         'url'   => 'admin/audit_log.php',
         'roles' => ['admin'],
     ],

@@ -70,7 +70,7 @@ include __DIR__ . '/../includes/header.php';
 <section class="page-head">
     <div>
         <h1>Historiku Automatik i Ndryshimeve</h1>
-        <p>Të gjitha ndryshimet e çmimeve, disponueshmërisë, fshirjeve dhe statusit të porosive të regjistruara automatikisht nga MySQL Triggers.</p>
+        <p>Të gjitha ndryshimet e çmimeve, disponueshmërisë, fshirjeve dhe statusit të porosive.</p>
     </div>
 </section>
 
@@ -82,11 +82,11 @@ include __DIR__ . '/../includes/header.php';
         </a>
         <a href="<?= e(url('admin/audit_log.php?table=orders')) ?>"
            class="category-tab <?= $tableFilter === 'orders' ? 'active' : '' ?>">
-            Porositë (orders)
+            Porositë
         </a>
         <a href="<?= e(url('admin/audit_log.php?table=menu_items')) ?>"
            class="category-tab <?= $tableFilter === 'menu_items' ? 'active' : '' ?>">
-            Menyja (menu_items)
+            Menyja
         </a>
     </div>
 </section>

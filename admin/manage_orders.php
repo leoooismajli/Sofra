@@ -122,7 +122,7 @@ include __DIR__ . '/../includes/header.php';
 <section class="page-head">
     <div>
         <h1>Menaxhimi i Porosive</h1>
-        <p>Ndryshoni statusin e porosive përmes Stored Procedure <code>sp_update_order_status</code>.</p>
+        <p>Ndryshoni statusin e porosive të klientëve.</p>
     </div>
 </section>
 

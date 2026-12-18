@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
     if (mb_strlen($cleanNotice) < 5) {
         setFlash('error', 'Njoftimi ditor duhet të ketë të paktën 5 karaktere.');
     } elseif (saveDailyNotice($cleanNotice)) {
-        setFlash('success', 'Njoftimi ditor u përditësua me sukses në data/njoftime.txt.');
+        setFlash('success', 'Njoftimi ditor u përditësua me sukses.');
     } else {
         setFlash('error', 'Nuk u arrit të ruhet njoftimi ditor.');
     }
@@ -74,7 +74,7 @@ include __DIR__ . '/../includes/header.php';
     <div class="stat-card">
         <span class="stat-label">Të hyra (E dorëzuar)</span>
         <strong class="stat-value"><?= e(formatPrice($deliveredRevenue)) ?></strong>
-        <span class="muted-note">Ndryshime të regjistruara (Audit): <?= e($totalAuditLogs) ?></span>
+        <span class="muted-note">Ndryshime të regjistruara: <?= e($totalAuditLogs) ?></span>
     </div>
 </section>
 
@@ -120,8 +120,8 @@ include __DIR__ . '/../includes/header.php';
     </section>
 
     <section class="card">
-        <h2>Njoftimi Ditor (<code>data/njoftime.txt</code>)</h2>
-        <p class="section-subtitle">Ky tekst lexohet me <code>fopen / fgets / fclose</code> dhe shfaqet në ballinë.</p>
+        <h2>Njoftimi Ditor</h2>
+        <p class="section-subtitle">Shfaqet në ballinë për klientët.</p>
         <form action="<?= e(url('admin/dashboard.php')) ?>" method="post" class="stacked-form">
             <?= csrfField() ?>
             <input type="hidden" name="action" value="update_notice">
