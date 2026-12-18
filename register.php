@@ -40,6 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($email === null) {
         $errors[] = 'Ju lutem shkruani një adresë email të vlefshme.';
+    } elseif (mb_strlen($email, 'UTF-8') > 150) {
+        $errors[] = 'Adresa email nuk mund të tejkalojë 150 karaktere.';
     }
     if ($phone === null) {
         $errors[] = 'Numri i telefonit nuk është i vlefshëm (p.sh. +383 44 123 456 ose 049 123 456).';
@@ -64,18 +66,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'INSERT INTO users (full_name, email, password_hash, phone, role)
                  VALUES (?, ?, ?, ?, ?)'
             );
-            $insertStmt->execute([$fullName, $email, $passwordHash, $phone, 'customer']);
+            try {
+                $insertStmt->execute([$fullName, $email, $passwordHash, $phone, 'customer']);
+            } catch (PDOException $e) {
+                if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+                    $errors[] = 'Një llogari me këtë adresë email ekziston tashmë.';
+                } else {
+                    throw $e;
+                }
+            }
 
-            $newUserId = (int) $pdo->lastInsertId();
+            if (empty($errors)) {
+                $newUserId = (int) $pdo->lastInsertId();
 
-            session_regenerate_id(true);
-            $_SESSION['user_id'] = $newUserId;
-            $_SESSION['user_name'] = $fullName;
-            $_SESSION['user_email'] = $email;
-            $_SESSION['role'] = 'customer';
+                session_regenerate_id(true);
+                $_SESSION['user_id'] = $newUserId;
+                $_SESSION['user_name'] = $fullName;
+                $_SESSION['user_email'] = $email;
+                $_SESSION['role'] = 'customer';
 
-            setFlash('success', 'Regjistrimi u krye me sukses! Mirë se vini në Restorant "Sofra".');
-            redirectTo('menu.php');
+                setFlash('success', 'Regjistrimi u krye me sukses! Mirë se vini në Restorant "Sofra".');
+                redirectTo('menu.php');
+            }
         }
     }
 }

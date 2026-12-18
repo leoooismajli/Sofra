@@ -38,7 +38,7 @@ function logAppError(string $level, string $message, string $file = '', int $lin
     @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
 
     if (getenv('RAILWAY_ENVIRONMENT') !== false || getenv('MYSQLHOST') !== false) {
-        @file_put_contents('php://stderr', $entry);
+        @error_log(trim($entry), 4);
     }
 }
 

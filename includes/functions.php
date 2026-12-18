@@ -105,7 +105,12 @@ function requireValidCsrf(): void
         $referer = $_SERVER['HTTP_REFERER'] ?? '';
         $parsedPath = parse_url($referer, PHP_URL_PATH) ?? '';
         $parsedQuery = parse_url($referer, PHP_URL_QUERY);
-        if ($parsedPath !== '' && !str_starts_with($parsedPath, '//') && str_starts_with($parsedPath, BASE_URL . '/')) {
+        if (
+            $parsedPath !== ''
+            && !str_starts_with($parsedPath, '//')
+            && !str_contains($parsedPath, '\\')
+            && str_starts_with($parsedPath, BASE_URL . '/')
+        ) {
             $safeTarget = $parsedPath . ($parsedQuery ? '?' . $parsedQuery : '');
             header('Location: ' . str_replace(["\r", "\n"], '', $safeTarget));
             exit;
@@ -410,10 +415,17 @@ function readDailyNotice(): string
     }
 
     $lines = [];
-    while (($line = fgets($handle)) !== false) {
-        $lines[] = $line;
+    try {
+        if (!flock($handle, LOCK_SH)) {
+            return '';
+        }
+        while (($line = fgets($handle)) !== false) {
+            $lines[] = $line;
+        }
+    } finally {
+        flock($handle, LOCK_UN);
+        fclose($handle);
     }
-    fclose($handle);
 
     return trim(implode('', $lines));
 }

@@ -22,6 +22,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectTo('admin/manage_orders.php');
     }
 
+    $existsStmt = $pdo->prepare('SELECT 1 FROM orders WHERE id = ? LIMIT 1');
+    $existsStmt->execute([$orderId]);
+    if (!$existsStmt->fetchColumn()) {
+        setFlash('error', 'Porosia e zgjedhur nuk u gjet.');
+        redirectTo('admin/manage_orders.php');
+    }
+
     $stmt = $pdo->prepare('CALL sp_update_order_status(?, ?)');
     try {
         $stmt->execute([$orderId, $newStatus]);

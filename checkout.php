@@ -354,13 +354,22 @@ include __DIR__ . '/includes/header.php';
     if (!form || !btn) {
         return;
     }
-    form.addEventListener('submit', function () {
+    var originalText = btn.textContent;
+    form.addEventListener('submit', function (e) {
         if (form.dataset.submitting === '1') {
+            e.preventDefault();
             return;
         }
         form.dataset.submitting = '1';
         btn.disabled = true;
         btn.textContent = 'Duke dërguar...';
+    });
+    window.addEventListener('pageshow', function (e) {
+        if (e.persisted) {
+            form.dataset.submitting = '0';
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
     });
 })();
 </script>

@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $rawEmail = filter_input(INPUT_POST, 'email', FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW);
     $email = validateEmail($rawEmail);
-    $password = (string) ($_POST['password'] ?? '');
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $rememberMe = isset($_POST['remember_me']);
 
     $emailValue = trim((string) $rawEmail);
