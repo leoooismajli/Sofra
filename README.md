@@ -10,16 +10,6 @@ Aplikacion ueb për porosi online ushqimesh dhe pijesh ku klientët shfletojnë 
 - Shfletim i menysë sipas kategorive dhe kërkim i artikujve.
 - Shportë blerjesh, përfundim porosie dhe statusi hapur/mbyllur i restorantit.
 - Llogari klienti me historik të porosive dhe shikim/shkarkim të faturave `.txt`.
-- Panel administratori për menaxhimin e menysë (me fotografi), porosive dhe njoftimit ditor.
+- Panel administratori për menaxhimin e menysë (me fotografi) dhe porosive.
+- Përditësim i njoftimit ditor të restorantit direkt nga paneli i administratorit.
 - Regjistrim automatik i ndryshimeve në menynë dhe statuset e porosive.
-
-## Ekzekutimi lokal (XAMPP)
-
-1. Kopjoni projektin në `C:\xampp\htdocs\Sofra`.
-2. Nisni **Apache** dhe **MySQL** nga paneli i XAMPP.
-3. Importoni `database.sql` përmes `http://localhost/phpmyadmin`.
-4. Hapni `http://localhost/Sofra` në shfletues.
-
-## Publikimi
-
-Projekti publikohet në Railway përmes `Dockerfile` dhe shërbimit **MySQL** të Railway. Emrat e variablave të mjedisit të nevojshëm listohen në [`.env.example`](.env.example).
