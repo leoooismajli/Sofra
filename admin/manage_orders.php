@@ -10,6 +10,7 @@ requireAdmin();
 
 $pageTitle = 'Menaxho Porositë';
 $allowedStatuses = ['Në pritje', 'Në përgatitje', 'E dorëzuar', 'E anuluar'];
+$deliveredStatus = 'E dorëzuar';
 $cancelledStatus = 'E anuluar';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,25 +28,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $adminId = (int) $_SESSION['user_id'];
     $restoredUnits = 0;
+    $hasDeductions = false;
+    $alreadyRestored = false;
 
     try {
         $pdo->beginTransaction();
 
         $lockOrderStmt = $pdo->prepare('SELECT status FROM orders WHERE id = ? FOR UPDATE');
         $lockOrderStmt->execute([$orderId]);
-        $previousStatus = $lockOrderStmt->fetchColumn();
+        $currentStatus = $lockOrderStmt->fetchColumn();
 
-        if ($previousStatus === false) {
+        if ($currentStatus === false) {
             $pdo->rollBack();
             setFlash('error', 'Porosia e zgjedhur nuk u gjet.');
             redirectTo('admin/manage_orders.php');
         }
 
-        $previousStatus = (string) $previousStatus;
+        $currentStatus = (string) $currentStatus;
 
-        if ($previousStatus === $cancelledStatus && $newStatus !== $cancelledStatus) {
+        if ($currentStatus === $newStatus) {
             $pdo->rollBack();
-            setFlash('error', 'Një porosi e anuluar nuk mund të riaktivizohet.');
+            setFlash('info', 'Statusi i porosisë është tashmë «' . $newStatus . '».');
+            redirectTo('admin/manage_orders.php');
+        }
+
+        if ($currentStatus === $cancelledStatus) {
+            $pdo->rollBack();
+            setFlash('error', 'Një porosi e anuluar nuk mund të ndryshohet më.');
+            redirectTo('admin/manage_orders.php');
+        }
+
+        if ($currentStatus === $deliveredStatus) {
+            $pdo->rollBack();
+            setFlash('error', 'Një porosi e dorëzuar nuk mund të anulohet ose ndryshohet më.');
             redirectTo('admin/manage_orders.php');
         }
 
@@ -56,33 +71,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $statusStmt->closeCursor();
         }
 
-        if ($previousStatus !== $cancelledStatus && $newStatus === $cancelledStatus) {
+        if ($newStatus === $cancelledStatus) {
             $alreadyRestoredStmt = $pdo->prepare(
                 'SELECT 1 FROM stock_movements WHERE order_id = ? AND movement_type = ? LIMIT 1'
             );
             $alreadyRestoredStmt->execute([$orderId, 'order_cancel_restore']);
+            $alreadyRestored = (bool) $alreadyRestoredStmt->fetchColumn();
 
-            if (!$alreadyRestoredStmt->fetchColumn()) {
-                $orderItemsStmt = $pdo->prepare(
-                    'SELECT menu_item_id, quantity
-                     FROM order_items
-                     WHERE order_id = ? AND menu_item_id IS NOT NULL
-                     ORDER BY menu_item_id ASC'
+            if (!$alreadyRestored) {
+                $deductionsStmt = $pdo->prepare(
+                    "SELECT menu_item_id, SUM(ABS(quantity_change)) AS deducted_qty
+                     FROM stock_movements
+                     WHERE order_id = ? AND movement_type = 'order_deduction' AND quantity_change < 0
+                     GROUP BY menu_item_id
+                     ORDER BY menu_item_id ASC"
                 );
-                $orderItemsStmt->execute([$orderId]);
+                $deductionsStmt->execute([$orderId]);
+                $deductionRows = $deductionsStmt->fetchAll();
 
                 $qtyByMenuItem = [];
-                foreach ($orderItemsStmt->fetchAll() as $oi) {
-                    $menuItemId = (int) $oi['menu_item_id'];
-                    $qty = (int) $oi['quantity'];
-                    if ($menuItemId > 0 && $qty > 0) {
-                        $qtyByMenuItem[$menuItemId] = ($qtyByMenuItem[$menuItemId] ?? 0) + $qty;
+                foreach ($deductionRows as $row) {
+                    $menuItemId = (int) $row['menu_item_id'];
+                    $deductedQty = (int) $row['deducted_qty'];
+                    if ($menuItemId > 0 && $deductedQty > 0) {
+                        $qtyByMenuItem[$menuItemId] = $deductedQty;
                     }
                 }
 
-                ksort($qtyByMenuItem, SORT_NUMERIC);
+                $hasDeductions = !empty($qtyByMenuItem);
 
-                if (!empty($qtyByMenuItem)) {
+                if ($hasDeductions) {
                     $lockStockStmt = $pdo->prepare('SELECT stock_qty FROM menu_items WHERE id = ? FOR UPDATE');
                     $restoreStockStmt = $pdo->prepare('UPDATE menu_items SET stock_qty = stock_qty + ? WHERE id = ?');
                     $logRestoreStmt = $pdo->prepare(
@@ -121,8 +139,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->commit();
 
-        if ($previousStatus !== $cancelledStatus && $newStatus === $cancelledStatus) {
-            if ($restoredUnits > 0) {
+        if ($newStatus === $cancelledStatus) {
+            if (!$alreadyRestored && !$hasDeductions) {
+                setFlash('success', 'Porosia u anulua me sukses (nuk kishte zbritje stoku të regjistruar për rikthim).');
+            } elseif ($restoredUnits > 0) {
                 setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\" dhe stoku u rikthye automatikisht ({$restoredUnits} copë).");
             } else {
                 setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\".");
@@ -292,7 +312,9 @@ include __DIR__ . '/../includes/header.php';
                                     <?= e($order['status']) ?>
                                 </span>
                                 <?php if ($order['status'] === $cancelledStatus): ?>
-                                    <br><small class="muted-note">Porosia e anuluar është përfundimtare.</small>
+                                    <br><span class="badge badge-neutral">Anuluar</span>
+                                <?php elseif ($order['status'] === $deliveredStatus): ?>
+                                    <br><span class="badge badge-neutral">Përfunduar</span>
                                 <?php else: ?>
                                     <form action="<?= e(url('admin/manage_orders.php')) ?>" method="post" class="status-update-form">
                                         <?= csrfField() ?>

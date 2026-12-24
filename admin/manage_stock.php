@@ -92,6 +92,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $restockErrors[] = 'Produkti i zgjedhur nuk ekziston.';
                 } else {
                     $stockBefore = (int) $item['stock_qty'];
+                    if ($stockBefore + $qty > 10000) {
+                        $pdo->rollBack();
+                        setFlash('error', 'Stoku total për një produkt nuk mund të tejkalojë 10,000 copë.');
+                        redirectTo('admin/manage_stock.php');
+                    }
                     $stockAfter = $stockBefore + $qty;
 
                     $updStmt = $pdo->prepare('UPDATE menu_items SET stock_qty = stock_qty + ? WHERE id = ?');
@@ -383,7 +388,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
         <?php endif; ?>
 
-        <form action="<?= e(url('admin/manage_stock.php')) ?>" method="post" class="stacked-form">
+        <form id="stock-restock-form" action="<?= e(url('admin/manage_stock.php')) ?>" method="post" class="stacked-form">
             <?= csrfField() ?>
             <input type="hidden" name="action" value="restock">
 
@@ -453,7 +458,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
         <?php endif; ?>
 
-        <form action="<?= e(url('admin/manage_stock.php')) ?>" method="post" class="stacked-form">
+        <form id="stock-adjust-form" action="<?= e(url('admin/manage_stock.php')) ?>" method="post" class="stacked-form">
             <?= csrfField() ?>
             <input type="hidden" name="action" value="adjust">
 
@@ -673,5 +678,44 @@ include __DIR__ . '/../includes/header.php';
         <?php endif; ?>
     <?php endif; ?>
 </section>
+
+<script>
+(function () {
+    var formIds = ['stock-restock-form', 'stock-adjust-form'];
+
+    formIds.forEach(function (formId) {
+        var form = document.getElementById(formId);
+        if (!form) {
+            return;
+        }
+        var btn = form.querySelector('button[type="submit"]');
+        if (!btn) {
+            return;
+        }
+        var originalText = btn.textContent;
+
+        form.addEventListener('submit', function (e) {
+            if (!form.checkValidity()) {
+                return;
+            }
+            if (form.dataset.submitting === '1') {
+                e.preventDefault();
+                return;
+            }
+            form.dataset.submitting = '1';
+            btn.disabled = true;
+            btn.textContent = 'Duke ruajtur...';
+        });
+
+        window.addEventListener('pageshow', function () {
+            if (form.dataset.submitting === '1') {
+                form.dataset.submitting = '0';
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
+        });
+    });
+})();
+</script>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

@@ -176,7 +176,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $pageTitle = 'Shporta';
 $cartItems = getCartItems();
-$cartTotal = getCartTotal();
 
 $cartDbById = [];
 $hasStockIssue = false;
@@ -191,16 +190,22 @@ if (!empty($cartItems)) {
     if (!empty($cartIds)) {
         $placeholders = implode(',', array_fill(0, count($cartIds), '?'));
         $cartDbStmt = $pdo->prepare(
-            "SELECT id, is_available, stock_qty
+            "SELECT id, name, price, is_available, stock_qty
              FROM menu_items
              WHERE id IN ({$placeholders})"
         );
         $cartDbStmt->execute(array_values($cartIds));
         foreach ($cartDbStmt->fetchAll() as $row) {
-            $cartDbById[(int) $row['id']] = $row;
+            $rowId = (int) $row['id'];
+            $cartDbById[$rowId] = $row;
+            if (isset($_SESSION['cart'][$rowId])) {
+                $_SESSION['cart'][$rowId]['price'] = (float) $row['price'];
+                $_SESSION['cart'][$rowId]['name'] = (string) $row['name'];
+            }
         }
     }
 
+    $cartItems = getCartItems();
     foreach ($cartItems as $ci) {
         $cid = (int) ($ci['id'] ?? 0);
         $dbRow = $cartDbById[$cid] ?? null;
@@ -210,6 +215,7 @@ if (!empty($cartItems)) {
         }
     }
 }
+$cartTotal = getCartTotal();
 
 include __DIR__ . '/includes/header.php';
 ?>
@@ -235,7 +241,7 @@ include __DIR__ . '/includes/header.php';
     </div>
 <?php else: ?>
     <div class="card">
-        <form action="<?= e(url('cart.php')) ?>" method="post">
+        <form action="<?= e(url('cart.php')) ?>" method="post" novalidate>
             <?= csrfField() ?>
             <input type="hidden" name="action" value="update">
 
@@ -328,7 +334,11 @@ include __DIR__ . '/includes/header.php';
                 </div>
                 <div class="cart-actions-right">
                     <button type="submit" class="btn btn-secondary">Përditëso Sasitë</button>
-                    <a href="<?= e(url('checkout.php')) ?>" class="btn btn-primary">Përfundo Porosinë →</a>
+                    <?php if ($hasStockIssue): ?>
+                        <button type="button" class="btn btn-primary" disabled>Përfundo Porosinë →</button>
+                    <?php else: ?>
+                        <a href="<?= e(url('checkout.php')) ?>" class="btn btn-primary">Përfundo Porosinë →</a>
+                    <?php endif; ?>
                 </div>
             </div>
         </form>

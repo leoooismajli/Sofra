@@ -188,6 +188,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new OrderException('Totali i porosisë duhet të jetë më i madh se 0 €.');
             }
 
+            $expectedTotalRaw = $_POST['expected_total'] ?? null;
+            if (is_string($expectedTotalRaw)) {
+                $expectedTotalTrimmed = trim($expectedTotalRaw);
+                if (preg_match('/^\d+(\.\d{1,2})?$/', $expectedTotalTrimmed) === 1) {
+                    $actualTotalFormatted = number_format($calculatedTotal, 2, '.', '');
+                    $expectedTotalFormatted = number_format((float) $expectedTotalTrimmed, 2, '.', '');
+                    if ($actualTotalFormatted !== $expectedTotalFormatted) {
+                        foreach ($verifiedItems as $vItem) {
+                            if (isset($_SESSION['cart'][$vItem['id']])) {
+                                $_SESSION['cart'][$vItem['id']]['price'] = $vItem['price'];
+                                $_SESSION['cart'][$vItem['id']]['name'] = $vItem['name'];
+                            }
+                        }
+                        throw new OrderException(
+                            'Çmimi i një ose më shumë artikujve ka ndryshuar ndërkohë. Ju lutemi rishikoni totalin e ri dhe konfirmoni porosinë përsëri.'
+                        );
+                    }
+                }
+            }
+
             $createdAt = date('Y-m-d H:i:s');
             $initialStatus = 'Në pritje';
 
@@ -335,7 +355,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$cartTotal = getCartTotal();
+$cartItems = getCartItems();
+if (!empty($cartItems)) {
+    $liveIds = [];
+    foreach ($cartItems as $ci) {
+        $cid = validatePositiveInt($ci['id'] ?? 0);
+        if ($cid !== null) {
+            $liveIds[$cid] = $cid;
+        }
+    }
+    if (!empty($liveIds)) {
+        $placeholders = implode(',', array_fill(0, count($liveIds), '?'));
+        $liveStmt = $pdo->prepare(
+            "SELECT id, name, price, is_available, stock_qty
+             FROM menu_items
+             WHERE id IN ({$placeholders})"
+        );
+        $liveStmt->execute(array_values($liveIds));
+        foreach ($liveStmt->fetchAll() as $row) {
+            $rowId = (int) $row['id'];
+            if (isset($_SESSION['cart'][$rowId])) {
+                $_SESSION['cart'][$rowId]['price'] = (float) $row['price'];
+                $_SESSION['cart'][$rowId]['name'] = (string) $row['name'];
+            }
+        }
+        $cartItems = getCartItems();
+    }
+}
+
+$displayTotal = 0.0;
+foreach ($cartItems as $ci) {
+    $displayTotal += round((float) ($ci['price'] ?? 0) * (int) ($ci['qty'] ?? 0), 2);
+}
+$displayTotal = round($displayTotal, 2);
 $estimatedDelivery = getEstimatedDeliveryTime(35);
 
 include __DIR__ . '/includes/header.php';
@@ -370,6 +422,7 @@ include __DIR__ . '/includes/header.php';
         <h2>Të dhënat e Dërgesës</h2>
         <form id="checkout-form" action="<?= e(url('checkout.php')) ?>" method="post" class="stacked-form">
             <?= csrfField() ?>
+            <input type="hidden" name="expected_total" value="<?= e(number_format($displayTotal, 2, '.', '')) ?>">
 
             <div class="form-group">
                 <label for="customer_name">Emri dhe Mbiemri *</label>
@@ -482,7 +535,7 @@ include __DIR__ . '/includes/header.php';
         </div>
         <div class="summary-row summary-total">
             <span>Totali për pagesë:</span>
-            <strong><?= e(formatPrice($cartTotal)) ?></strong>
+            <strong><?= e(formatPrice($displayTotal)) ?></strong>
         </div>
         <p class="muted-note">Pagesa me Kartelë është e detyrueshme para konfirmimit të porosisë. Të dhënat e ndjeshme të kartelës nuk ruhen në sistem.</p>
         <a href="<?= e(url('cart.php')) ?>" class="btn btn-outline btn-block">Ndrysho Shportën</a>
@@ -603,6 +656,17 @@ include __DIR__ . '/includes/header.php';
             cardNumberInput.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
             validateCardNumberField();
         });
+        cardNumberInput.addEventListener('paste', function (e) {
+            var clipboard = e.clipboardData || window.clipboardData;
+            if (!clipboard) {
+                return;
+            }
+            e.preventDefault();
+            var pasted = clipboard.getData('text') || '';
+            var digits = pasted.replace(/\D/g, '').slice(0, 19);
+            cardNumberInput.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+            validateCardNumberField();
+        });
     }
     if (cardExpiryInput) {
         cardExpiryInput.addEventListener('input', function (e) {
@@ -616,6 +680,37 @@ include __DIR__ . '/includes/header.php';
             } else {
                 cardExpiryInput.value = digits;
             }
+            validateCardExpiryField();
+        });
+        cardExpiryInput.addEventListener('paste', function (e) {
+            var clipboard = e.clipboardData || window.clipboardData;
+            if (!clipboard) {
+                return;
+            }
+            e.preventDefault();
+            var pasted = (clipboard.getData('text') || '').trim();
+            var formatted = '';
+            var matchLong = pasted.match(/^(\d{1,2})\s*[\/\-.\s]\s*(\d{4})$/);
+            var matchShort = pasted.match(/^(\d{1,2})\s*[\/\-.\s]\s*(\d{2})$/);
+            if (matchLong) {
+                var longMonth = matchLong[1].length === 1 ? '0' + matchLong[1] : matchLong[1];
+                formatted = longMonth + '/' + matchLong[2].slice(-2);
+            } else if (matchShort) {
+                var shortMonth = matchShort[1].length === 1 ? '0' + matchShort[1] : matchShort[1];
+                formatted = shortMonth + '/' + matchShort[2];
+            } else {
+                var digits = pasted.replace(/\D/g, '');
+                if (digits.length === 6) {
+                    formatted = digits.slice(0, 2) + '/' + digits.slice(4, 6);
+                } else if (digits.length === 4) {
+                    formatted = digits.slice(0, 2) + '/' + digits.slice(2, 4);
+                } else if (digits.length > 2) {
+                    formatted = digits.slice(0, 2) + '/' + digits.slice(2, 4);
+                } else {
+                    formatted = digits;
+                }
+            }
+            cardExpiryInput.value = formatted;
             validateCardExpiryField();
         });
     }
