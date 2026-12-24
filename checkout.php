@@ -18,6 +18,7 @@ if (empty($cartItems)) {
 
 $pageTitle = 'Përfundo Porosinë';
 $errors = [];
+$cardName = '';
 
 // Lexon të dhënat e fundit të dërgesës nga cookie i enkriptuar
 $prefilledFromCookie = false;
@@ -68,6 +69,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (mb_strlen($deliveryAddress) < 5 || mb_strlen($deliveryAddress) > 255) {
         $errors[] = 'Adresa e dërgesës duhet të jetë midis 5 dhe 255 karaktereve.';
     }
+
+    // Validon të dhënat e kartelës para transaksionit; numri dhe CVC nuk ruhen apo ripopullohen kurrë
+    $validCardName = validateCardholderName($_POST['card_name'] ?? null);
+    $validCardNumber = validateCardNumber($_POST['card_number'] ?? null);
+    $validCardExpiry = validateCardExpiry($_POST['card_expiry'] ?? null);
+    $validCardCvc = validateCardCvc($_POST['card_cvc'] ?? null);
+
+    $rawCardName = $_POST['card_name'] ?? '';
+    $cardName = $validCardName ?? (is_string($rawCardName) ? trim($rawCardName) : '');
+    unset($_POST['card_number'], $_POST['card_expiry'], $_POST['card_cvc'], $rawCardName);
+
+    if ($validCardName === null) {
+        $errors[] = 'Emri në kartelë nuk është i vlefshëm (2–100 shkronja; lejohen hapësira, viza, apostrofe dhe pika).';
+    }
+    if ($validCardNumber === null) {
+        $errors[] = 'Numri i kartelës nuk është i vlefshëm. Ju lutem kontrolloni shifrat e kartelës.';
+    }
+    if ($validCardExpiry === null) {
+        $errors[] = 'Data e skadimit nuk është e vlefshme ose kartela ka skaduar (formati MM/VV).';
+    }
+    if ($validCardCvc === null) {
+        $errors[] = 'Kodi i sigurisë CVC / CVV duhet të ketë 3 ose 4 shifra.';
+    }
+
+    $cardLast4 = empty($errors) ? substr($validCardNumber, -4) : null;
+    unset($validCardNumber, $validCardCvc, $validCardExpiry);
 
     if (empty($errors)) {
         $orderCreatedId = 0;
@@ -193,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'total_price'      => $calculatedTotal,
                     'status'           => $initialStatus,
                     'created_at'       => $createdAt,
-                ], $verifiedItems);
+                ], $verifiedItems, $cardLast4);
                 $receiptCreated = true;
             } catch (Throwable $receiptError) {
                 logAppError(
@@ -319,6 +346,59 @@ include __DIR__ . '/includes/header.php';
                           placeholder="P.sh. Pa qepë, kati i 3-të, thirrni në arritje..."><?= e($formData['notes']) ?></textarea>
             </div>
 
+            <div class="checkout-section-divider"></div>
+            <h3 class="form-section-title">Të dhënat e Kartelës</h3>
+            <p class="muted-note form-section-note">Pagesa me Kartelë. Numri i plotë i kartelës dhe CVC nuk ruhen në server.</p>
+
+            <div class="form-group">
+                <label for="card_name">Emri në kartelë *</label>
+                <input type="text"
+                       id="card_name"
+                       name="card_name"
+                       value="<?= e($cardName) ?>"
+                       maxlength="100"
+                       autocomplete="off"
+                       required>
+            </div>
+
+            <div class="form-group">
+                <label for="card_number">Numri i kartelës *</label>
+                <input type="text"
+                       id="card_number"
+                       name="card_number"
+                       inputmode="numeric"
+                       maxlength="23"
+                       placeholder="0000 0000 0000 0000"
+                       autocomplete="off"
+                       required>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label for="card_expiry">Data e skadimit (MM/VV) *</label>
+                    <input type="text"
+                           id="card_expiry"
+                           name="card_expiry"
+                           inputmode="numeric"
+                           maxlength="5"
+                           placeholder="MM/VV"
+                           autocomplete="off"
+                           required>
+                </div>
+
+                <div class="form-group">
+                    <label for="card_cvc">CVC / CVV *</label>
+                    <input type="text"
+                           id="card_cvc"
+                           name="card_cvc"
+                           inputmode="numeric"
+                           maxlength="4"
+                           placeholder="123"
+                           autocomplete="off"
+                           required>
+                </div>
+            </div>
+
             <button id="checkout-submit-btn" type="submit" class="btn btn-primary btn-block">Konfirmo dhe Dërgo Porosinë</button>
         </form>
     </section>
@@ -342,7 +422,7 @@ include __DIR__ . '/includes/header.php';
             <span>Totali për pagesë:</span>
             <strong><?= e(formatPrice($cartTotal)) ?></strong>
         </div>
-        <p class="muted-note">Pagesa kryhet me para në dorë gjatë pranimit të porosisë.</p>
+        <p class="muted-note">Pagesa me Kartelë është e detyrueshme para konfirmimit të porosisë. Të dhënat e ndjeshme të kartelës nuk ruhen në sistem.</p>
         <a href="<?= e(url('cart.php')) ?>" class="btn btn-outline btn-block">Ndrysho Shportën</a>
     </aside>
 </div>
@@ -354,8 +434,147 @@ include __DIR__ . '/includes/header.php';
     if (!form || !btn) {
         return;
     }
+
+    var cardNameInput = document.getElementById('card_name');
+    var cardNumberInput = document.getElementById('card_number');
+    var cardExpiryInput = document.getElementById('card_expiry');
+    var cardCvcInput = document.getElementById('card_cvc');
+
+    function isValidLuhn(digits) {
+        if (!/^\d{13,19}$/.test(digits)) {
+            return false;
+        }
+        var sum = 0;
+        var shouldDouble = false;
+        for (var i = digits.length - 1; i >= 0; i--) {
+            var digit = parseInt(digits.charAt(i), 10);
+            if (shouldDouble) {
+                digit *= 2;
+                if (digit > 9) {
+                    digit -= 9;
+                }
+            }
+            sum += digit;
+            shouldDouble = !shouldDouble;
+        }
+        return sum % 10 === 0;
+    }
+
+    function validateCardNameField() {
+        if (!cardNameInput) {
+            return;
+        }
+        var value = cardNameInput.value.replace(/\s+/g, ' ').trim();
+        if (value === '') {
+            cardNameInput.setCustomValidity('');
+            return;
+        }
+        var valid = value.length >= 2 &&
+            value.length <= 100 &&
+            /^[\p{L}\s\-'.]+$/u.test(value) &&
+            /\p{L}/u.test(value);
+        cardNameInput.setCustomValidity(
+            valid ? '' : 'Emri në kartelë nuk është i vlefshëm (2–100 shkronja; lejohen hapësira, viza, apostrofe dhe pika).'
+        );
+    }
+
+    function validateCardNumberField() {
+        if (!cardNumberInput) {
+            return;
+        }
+        var digits = cardNumberInput.value.replace(/\D/g, '');
+        if (digits === '') {
+            cardNumberInput.setCustomValidity('');
+            return;
+        }
+        cardNumberInput.setCustomValidity(
+            isValidLuhn(digits) ? '' : 'Numri i kartelës nuk është i vlefshëm. Ju lutem kontrolloni shifrat e kartelës.'
+        );
+    }
+
+    function validateCardExpiryField() {
+        if (!cardExpiryInput) {
+            return;
+        }
+        var value = cardExpiryInput.value.trim();
+        if (value === '') {
+            cardExpiryInput.setCustomValidity('');
+            return;
+        }
+        var match = value.match(/^(0[1-9]|1[0-2])\/(\d{2})$/);
+        if (!match) {
+            cardExpiryInput.setCustomValidity('Data e skadimit duhet të jetë në formatin MM/VV.');
+            return;
+        }
+        var month = parseInt(match[1], 10);
+        var year = parseInt('20' + match[2], 10);
+        var now = new Date();
+        var currentYear = now.getFullYear();
+        var currentMonth = now.getMonth() + 1;
+        var valid = year <= currentYear + 20 &&
+            (year > currentYear || (year === currentYear && month >= currentMonth));
+        cardExpiryInput.setCustomValidity(
+            valid ? '' : 'Data e skadimit nuk është e vlefshme ose kartela ka skaduar (formati MM/VV).'
+        );
+    }
+
+    function validateCardCvcField() {
+        if (!cardCvcInput) {
+            return;
+        }
+        var value = cardCvcInput.value.trim();
+        if (value === '') {
+            cardCvcInput.setCustomValidity('');
+            return;
+        }
+        cardCvcInput.setCustomValidity(
+            /^\d{3,4}$/.test(value) ? '' : 'Kodi i sigurisë CVC / CVV duhet të ketë 3 ose 4 shifra.'
+        );
+    }
+
+    if (cardNameInput) {
+        cardNameInput.addEventListener('input', validateCardNameField);
+    }
+    if (cardNumberInput) {
+        cardNumberInput.addEventListener('input', function () {
+            var digits = cardNumberInput.value.replace(/\D/g, '').slice(0, 19);
+            cardNumberInput.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+            validateCardNumberField();
+        });
+    }
+    if (cardExpiryInput) {
+        cardExpiryInput.addEventListener('input', function (e) {
+            var raw = cardExpiryInput.value;
+            var digits = raw.replace(/\D/g, '').slice(0, 4);
+            var isDeleting = e && e.inputType === 'deleteContentBackward';
+            if (digits.length > 2) {
+                cardExpiryInput.value = digits.slice(0, 2) + '/' + digits.slice(2);
+            } else if (digits.length === 2 && raw.endsWith('/') && !isDeleting) {
+                cardExpiryInput.value = digits + '/';
+            } else {
+                cardExpiryInput.value = digits;
+            }
+            validateCardExpiryField();
+        });
+    }
+    if (cardCvcInput) {
+        cardCvcInput.addEventListener('input', function () {
+            cardCvcInput.value = cardCvcInput.value.replace(/\D/g, '').slice(0, 4);
+            validateCardCvcField();
+        });
+    }
+
     var originalText = btn.textContent;
     form.addEventListener('submit', function (e) {
+        validateCardNameField();
+        validateCardNumberField();
+        validateCardExpiryField();
+        validateCardCvcField();
+        if (!form.checkValidity()) {
+            e.preventDefault();
+            form.reportValidity();
+            return;
+        }
         if (form.dataset.submitting === '1') {
             e.preventDefault();
             return;
@@ -369,6 +588,15 @@ include __DIR__ . '/includes/header.php';
             form.dataset.submitting = '0';
             btn.disabled = false;
             btn.textContent = originalText;
+            if (cardNumberInput) {
+                cardNumberInput.value = '';
+            }
+            if (cardExpiryInput) {
+                cardExpiryInput.value = '';
+            }
+            if (cardCvcInput) {
+                cardCvcInput.value = '';
+            }
         }
     });
 })();

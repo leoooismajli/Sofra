@@ -484,7 +484,7 @@ function saveDailyNotice(string $content): bool
  *
  * @throws OrderException nëse krijimi i skedarit dështon
  */
-function createOrderReceipt(array $orderData, array $items): string
+function createOrderReceipt(array $orderData, array $items, ?string $cardLast4 = null): string
 {
     if (!is_dir(RECEIPTS_DIR)) {
         mkdir(RECEIPTS_DIR, 0755, true);
@@ -521,6 +521,9 @@ function createOrderReceipt(array $orderData, array $items): string
         }
 
         $content .= "Dërgesa rreth  : " . getEstimatedDeliveryTime(35) . " (+35 minuta)" . PHP_EOL;
+        if ($cardLast4 !== null && preg_match('/^\d{4}$/', $cardLast4) === 1) {
+            $content .= "Pagesa: Kartelë (**** {$cardLast4})" . PHP_EOL;
+        }
         $content .= $line;
         $content .= sprintf("%-28s %5s %9s %11s\n", "Artikulli", "Sasia", "Çmimi", "Nëntotali");
         $content .= $line;

@@ -73,6 +73,112 @@ function validatePhone(?string $phone): ?string
 }
 
 /**
+ * Validon emrin e mbajtësit të kartelës (2–100 karaktere: shkronja Unicode, hapësira, viza, apostrofe dhe pika).
+ */
+function validateCardholderName(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $collapsed = preg_replace('/\s+/u', ' ', trim($value));
+    if ($collapsed === null) {
+        return null;
+    }
+
+    $collapsed = trim($collapsed);
+    $length = mb_strlen($collapsed, 'UTF-8');
+    if ($length < 2 || $length > 100) {
+        return null;
+    }
+
+    if (preg_match('/^[\p{L}\s\-\'.]+$/u', $collapsed) !== 1 || preg_match('/\p{L}/u', $collapsed) !== 1) {
+        return null;
+    }
+
+    return $collapsed;
+}
+
+/**
+ * Validon numrin e kartelës (13–19 shifra pas heqjes së hapësirave dhe vizave) me algoritmin Luhn.
+ * Kthen vetëm shifrat (për nxjerrjen e 4 shifrave të fundit) ose null nëse është i pavlefshëm.
+ */
+function validateCardNumber(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $digits = str_replace([' ', '-'], '', $value);
+    if (preg_match('/^\d{13,19}$/', $digits) !== 1) {
+        return null;
+    }
+
+    $sum = 0;
+    $shouldDouble = false;
+    for ($i = strlen($digits) - 1; $i >= 0; $i--) {
+        $digit = (int) $digits[$i];
+        if ($shouldDouble) {
+            $digit *= 2;
+            if ($digit > 9) {
+                $digit -= 9;
+            }
+        }
+        $sum += $digit;
+        $shouldDouble = !$shouldDouble;
+    }
+
+    return ($sum % 10 === 0) ? $digits : null;
+}
+
+/**
+ * Validon datën e skadimit të kartelës në formatin MM/YY dhe refuzon kartelat e skaduara
+ * ose vitet joreale (> viti aktual + 20). Muaji aktual mbetet i vlefshëm.
+ */
+function validateCardExpiry(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $trimmed = trim($value);
+    if (preg_match('/^(0[1-9]|1[0-2])\/(\d{2})$/', $trimmed, $matches) !== 1) {
+        return null;
+    }
+
+    $month = (int) $matches[1];
+    $year = (int) ('20' . $matches[2]);
+    $currentYear = (int) date('Y');
+    $currentMonth = (int) date('m');
+
+    if ($year > $currentYear + 20) {
+        return null;
+    }
+    if ($year < $currentYear || ($year === $currentYear && $month < $currentMonth)) {
+        return null;
+    }
+
+    return $matches[1] . '/' . $matches[2];
+}
+
+/**
+ * Validon kodin e sigurisë CVC/CVV (3 ose 4 shifra).
+ */
+function validateCardCvc(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $trimmed = trim($value);
+    if (preg_match('/^\d{3,4}$/', $trimmed) !== 1) {
+        return null;
+    }
+
+    return $trimmed;
+}
+
+/**
  * Validon sasinë e artikujve në shportë (1 deri në 50) me min_range dhe max_range.
  */
 function validateQuantity(mixed $qty): ?int
