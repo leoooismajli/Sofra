@@ -30,6 +30,7 @@ $formData = [
     'name'         => $editingItem['name'] ?? '',
     'description'  => $editingItem['description'] ?? '',
     'price'        => $editingItem['price'] ?? '',
+    'stock_qty'    => isset($editingItem['stock_qty']) ? (int) $editingItem['stock_qty'] : 20,
     'is_available' => isset($editingItem['is_available']) ? (int) $editingItem['is_available'] : 1,
     'image_path'   => $editingItem['image_path'] ?? null,
 ];
@@ -89,8 +90,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $isAvailable = isset($_POST['is_available']) ? 1 : 0;
 
         $existingImage = null;
+        $existingStockQty = 0;
+        $initialStockQty = null;
         if ($itemId > 0) {
-            $curStmt = $pdo->prepare('SELECT image_path FROM menu_items WHERE id = ? LIMIT 1');
+            $curStmt = $pdo->prepare('SELECT image_path, stock_qty FROM menu_items WHERE id = ? LIMIT 1');
             $curStmt->execute([$itemId]);
             $curRow = $curStmt->fetch();
             if (!$curRow) {
@@ -98,6 +101,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirectTo('admin/manage_menu.php');
             }
             $existingImage = $curRow['image_path'];
+            $existingStockQty = (int) $curRow['stock_qty'];
+        } else {
+            $rawStockQty = array_key_exists('stock_qty', $_POST) ? $_POST['stock_qty'] : '20';
+            $initialStockQty = validateStockLevel($rawStockQty);
         }
 
         $formData = [
@@ -106,6 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'name'         => $name,
             'description'  => $description,
             'price'        => trim((string) ($rawInput['price'] ?? '')),
+            'stock_qty'    => $itemId > 0 ? $existingStockQty : ($initialStockQty ?? (is_string($_POST['stock_qty'] ?? null) ? trim($_POST['stock_qty']) : '20')),
             'is_available' => $isAvailable,
             'image_path'   => $existingImage,
         ];
@@ -121,6 +129,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($price === null) {
             $errors[] = 'Çmimi duhet të jetë midis 0.50 € dhe 500.00 €.';
+        }
+        if ($itemId === 0 && $initialStockQty === null) {
+            $errors[] = 'Stoku fillestar duhet të jetë numër i plotë midis 0 dhe 10000.';
         }
 
         if (empty($errors)) {
@@ -148,23 +159,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $savedSuccessfully = true;
                     setFlash('success', "Artikulli \"{$name}\" u përditësua me sukses.");
                 } else {
+                    $pdo->beginTransaction();
+
                     $insStmt = $pdo->prepare(
-                        'INSERT INTO menu_items (category_id, name, description, price, image_path, is_available)
-                         VALUES (?, ?, ?, ?, ?, ?)'
+                        'INSERT INTO menu_items (category_id, name, description, price, image_path, is_available, stock_qty)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)'
                     );
-                    $insStmt->execute([$categoryId, $name, $description, $price, $finalImage, $isAvailable]);
+                    $insStmt->execute([$categoryId, $name, $description, $price, $finalImage, $isAvailable, $initialStockQty]);
+                    $newItemId = (int) $pdo->lastInsertId();
+
+                    if ($initialStockQty > 0) {
+                        $movStmt = $pdo->prepare(
+                            'INSERT INTO stock_movements
+                                (menu_item_id, user_id, order_id, movement_type, quantity_change, stock_before, stock_after, supplier_name, note)
+                             VALUES (?, ?, NULL, ?, ?, 0, ?, NULL, ?)'
+                        );
+                        $movStmt->execute([
+                            $newItemId,
+                            (int) $_SESSION['user_id'],
+                            'restock',
+                            $initialStockQty,
+                            $initialStockQty,
+                            'Stoku fillestar',
+                        ]);
+                    }
+
+                    $pdo->commit();
                     $savedSuccessfully = true;
                     setFlash('success', "Artikulli i ri \"{$name}\" u shtua në meny.");
                 }
 
                 redirectTo('admin/manage_menu.php');
             } catch (UploadException $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
                 $errors[] = $e->getMessage();
                 logAppError('UPLOAD_EXCEPTION', $e->getMessage(), $e->getFile(), $e->getLine());
             } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
                 $errors[] = 'Ndodhi një gabim gjatë ruajtjes së artikullit në bazën e të dhënave.';
                 logAppError('MENU_SAVE_ERROR', $e->getMessage(), $e->getFile(), $e->getLine());
             } finally {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
                 // Pastron foton e ngarkuar nëse ruajtja në DB dështoi
                 if (!$savedSuccessfully && $uploadedImage !== null) {
                     deleteMenuImage($uploadedImage);
@@ -261,6 +302,29 @@ include __DIR__ . '/../includes/header.php';
                     <small class="muted-note">Foto aktuale: <?= e($formData['image_path']) ?></small>
                 <?php endif; ?>
             </div>
+
+            <?php if ((int) $formData['id'] === 0): ?>
+                <div class="form-group">
+                    <label for="stock_qty">Stoku fillestar (0–10000) *</label>
+                    <input type="number"
+                           id="stock_qty"
+                           name="stock_qty"
+                           min="0"
+                           max="10000"
+                           value="<?= e($formData['stock_qty']) ?>"
+                           required>
+                </div>
+            <?php else: ?>
+                <div class="form-group">
+                    <label>Stoku aktual</label>
+                    <div class="stock-readonly-box">
+                        <span><strong><?= e($formData['stock_qty']) ?> copë</strong></span>
+                        <a href="<?= e(url('admin/manage_stock.php?item_id=' . (int) $formData['id'])) ?>">
+                            Përditëso te «Stoku &amp; Furnizimi» →
+                        </a>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="form-group">
@@ -302,12 +366,14 @@ include __DIR__ . '/../includes/header.php';
                     <th>Emri</th>
                     <th>Kategoria</th>
                     <th>Çmimi</th>
+                    <th>Stoku</th>
                     <th>Statusi</th>
                     <th>Veprimet</th>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($allMenuItems as $item): ?>
+                    <?php $itemStockQty = (int) $item['stock_qty']; ?>
                     <tr>
                         <td>
                             <img src="<?= e(getMenuImageUrl($item['image_path'])) ?>"
@@ -322,6 +388,18 @@ include __DIR__ . '/../includes/header.php';
                         </td>
                         <td><?= e($item['category_name']) ?></td>
                         <td><strong><?= e(formatPrice($item['price'])) ?></strong></td>
+                        <td>
+                            <div class="stock-cell">
+                                <?php if ($itemStockQty <= 0): ?>
+                                    <span class="badge badge-cancelled">Pa stok</span>
+                                <?php elseif ($itemStockQty <= 5): ?>
+                                    <span class="badge badge-pending"><?= e($itemStockQty) ?> copë</span>
+                                <?php else: ?>
+                                    <span class="badge badge-delivered"><?= e($itemStockQty) ?> copë</span>
+                                <?php endif; ?>
+                                <a href="<?= e(url('admin/manage_stock.php?item_id=' . (int) $item['id'])) ?>" class="stock-quick-link">Furnizo</a>
+                            </div>
+                        </td>
                         <td>
                             <?php if ((int) $item['is_available'] === 1): ?>
                                 <span class="badge badge-delivered">Në dispozicion</span>

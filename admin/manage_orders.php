@@ -10,34 +10,136 @@ requireAdmin();
 
 $pageTitle = 'Menaxho Porositë';
 $allowedStatuses = ['Në pritje', 'Në përgatitje', 'E dorëzuar', 'E anuluar'];
+$cancelledStatus = 'E anuluar';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireValidCsrf();
 
-    $orderId = validatePositiveInt(filter_input(INPUT_POST, 'order_id', FILTER_UNSAFE_RAW));
-    $newStatus = trim((string) (filter_input(INPUT_POST, 'status', FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW) ?? ''));
+    $rawOrderId = $_POST['order_id'] ?? null;
+    $rawStatus = $_POST['status'] ?? null;
+    $orderId = is_string($rawOrderId) ? validatePositiveInt($rawOrderId) : null;
+    $newStatus = is_string($rawStatus) ? trim((string) (filter_var($rawStatus, FILTER_UNSAFE_RAW, FILTER_FLAG_STRIP_LOW) ?? '')) : '';
 
     if ($orderId === null || !in_array($newStatus, $allowedStatuses, true)) {
         setFlash('error', 'Të dhënat për përditësimin e statusit nuk janë të vlefshme.');
         redirectTo('admin/manage_orders.php');
     }
 
-    $existsStmt = $pdo->prepare('SELECT 1 FROM orders WHERE id = ? LIMIT 1');
-    $existsStmt->execute([$orderId]);
-    if (!$existsStmt->fetchColumn()) {
-        setFlash('error', 'Porosia e zgjedhur nuk u gjet.');
-        redirectTo('admin/manage_orders.php');
-    }
+    $adminId = (int) $_SESSION['user_id'];
+    $restoredUnits = 0;
 
-    $stmt = $pdo->prepare('CALL sp_update_order_status(?, ?)');
     try {
-        $stmt->execute([$orderId, $newStatus]);
-        setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\" (u regjistrua automatikisht në Historik).");
+        $pdo->beginTransaction();
+
+        $lockOrderStmt = $pdo->prepare('SELECT status FROM orders WHERE id = ? FOR UPDATE');
+        $lockOrderStmt->execute([$orderId]);
+        $previousStatus = $lockOrderStmt->fetchColumn();
+
+        if ($previousStatus === false) {
+            $pdo->rollBack();
+            setFlash('error', 'Porosia e zgjedhur nuk u gjet.');
+            redirectTo('admin/manage_orders.php');
+        }
+
+        $previousStatus = (string) $previousStatus;
+
+        if ($previousStatus === $cancelledStatus && $newStatus !== $cancelledStatus) {
+            $pdo->rollBack();
+            setFlash('error', 'Një porosi e anuluar nuk mund të riaktivizohet.');
+            redirectTo('admin/manage_orders.php');
+        }
+
+        $statusStmt = $pdo->prepare('CALL sp_update_order_status(?, ?)');
+        try {
+            $statusStmt->execute([$orderId, $newStatus]);
+        } finally {
+            $statusStmt->closeCursor();
+        }
+
+        if ($previousStatus !== $cancelledStatus && $newStatus === $cancelledStatus) {
+            $alreadyRestoredStmt = $pdo->prepare(
+                'SELECT 1 FROM stock_movements WHERE order_id = ? AND movement_type = ? LIMIT 1'
+            );
+            $alreadyRestoredStmt->execute([$orderId, 'order_cancel_restore']);
+
+            if (!$alreadyRestoredStmt->fetchColumn()) {
+                $orderItemsStmt = $pdo->prepare(
+                    'SELECT menu_item_id, quantity
+                     FROM order_items
+                     WHERE order_id = ? AND menu_item_id IS NOT NULL
+                     ORDER BY menu_item_id ASC'
+                );
+                $orderItemsStmt->execute([$orderId]);
+
+                $qtyByMenuItem = [];
+                foreach ($orderItemsStmt->fetchAll() as $oi) {
+                    $menuItemId = (int) $oi['menu_item_id'];
+                    $qty = (int) $oi['quantity'];
+                    if ($menuItemId > 0 && $qty > 0) {
+                        $qtyByMenuItem[$menuItemId] = ($qtyByMenuItem[$menuItemId] ?? 0) + $qty;
+                    }
+                }
+
+                ksort($qtyByMenuItem, SORT_NUMERIC);
+
+                if (!empty($qtyByMenuItem)) {
+                    $lockStockStmt = $pdo->prepare('SELECT stock_qty FROM menu_items WHERE id = ? FOR UPDATE');
+                    $restoreStockStmt = $pdo->prepare('UPDATE menu_items SET stock_qty = stock_qty + ? WHERE id = ?');
+                    $logRestoreStmt = $pdo->prepare(
+                        'INSERT INTO stock_movements
+                            (menu_item_id, user_id, order_id, movement_type, quantity_change, stock_before, stock_after, supplier_name, note)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)'
+                    );
+
+                    foreach ($qtyByMenuItem as $menuItemId => $restoreQty) {
+                        $lockStockStmt->execute([$menuItemId]);
+                        $stockBeforeRaw = $lockStockStmt->fetchColumn();
+                        if ($stockBeforeRaw === false) {
+                            continue;
+                        }
+
+                        $stockBefore = (int) $stockBeforeRaw;
+                        $stockAfter = $stockBefore + $restoreQty;
+
+                        $restoreStockStmt->execute([$restoreQty, $menuItemId]);
+                        $logRestoreStmt->execute([
+                            $menuItemId,
+                            $adminId,
+                            $orderId,
+                            'order_cancel_restore',
+                            $restoreQty,
+                            $stockBefore,
+                            $stockAfter,
+                            'Anulim i porosisë #' . $orderId,
+                        ]);
+
+                        $restoredUnits += $restoreQty;
+                    }
+                }
+            }
+        }
+
+        $pdo->commit();
+
+        if ($previousStatus !== $cancelledStatus && $newStatus === $cancelledStatus) {
+            if ($restoredUnits > 0) {
+                setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\" dhe stoku u rikthye automatikisht ({$restoredUnits} copë).");
+            } else {
+                setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\".");
+            }
+        } else {
+            setFlash('success', "Statusi i porosisë #{$orderId} u ndryshua në \"{$newStatus}\".");
+        }
     } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         logAppError('ORDER_STATUS_ERROR', $e->getMessage(), $e->getFile(), $e->getLine());
         setFlash('error', 'Nuk u arrit të përditësohet statusi i porosisë.');
     } finally {
-        $stmt->closeCursor();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
     }
 
     redirectTo('admin/manage_orders.php');
@@ -189,18 +291,22 @@ include __DIR__ . '/../includes/header.php';
                                 <span class="badge <?= e(getStatusBadgeClass((string) $order['status'])) ?>">
                                     <?= e($order['status']) ?>
                                 </span>
-                                <form action="<?= e(url('admin/manage_orders.php')) ?>" method="post" class="status-update-form">
-                                    <?= csrfField() ?>
-                                    <input type="hidden" name="order_id" value="<?= e($orderId) ?>">
-                                    <select name="status" aria-label="Ndrysho statusin për porosinë #<?= e($orderId) ?>">
-                                        <?php foreach ($allowedStatuses as $st): ?>
-                                            <option value="<?= e($st) ?>" <?= $order['status'] === $st ? 'selected' : '' ?>>
-                                                <?= e($st) ?>
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <button type="submit" class="btn btn-primary btn-sm">Ruaj</button>
-                                </form>
+                                <?php if ($order['status'] === $cancelledStatus): ?>
+                                    <br><small class="muted-note">Porosia e anuluar është përfundimtare.</small>
+                                <?php else: ?>
+                                    <form action="<?= e(url('admin/manage_orders.php')) ?>" method="post" class="status-update-form">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="order_id" value="<?= e($orderId) ?>">
+                                        <select name="status" aria-label="Ndrysho statusin për porosinë #<?= e($orderId) ?>">
+                                            <?php foreach ($allowedStatuses as $st): ?>
+                                                <option value="<?= e($st) ?>" <?= $order['status'] === $st ? 'selected' : '' ?>>
+                                                    <?= e($st) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="submit" class="btn btn-primary btn-sm">Ruaj</button>
+                                    </form>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <?php if (!empty($order['receipt_file']) && is_file(RECEIPTS_DIR . '/' . basename((string) $order['receipt_file']))): ?>

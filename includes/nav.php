@@ -43,6 +43,11 @@ $navItems = [
         'roles' => ['admin'],
     ],
     [
+        'label' => 'Stoku & Furnizimi',
+        'url'   => 'admin/manage_stock.php',
+        'roles' => ['admin'],
+    ],
+    [
         'label' => 'Menaxho Porositë',
         'url'   => 'admin/manage_orders.php',
         'roles' => ['admin'],

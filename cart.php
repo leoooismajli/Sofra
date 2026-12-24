@@ -19,61 +19,141 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'add') {
-        $itemId = validatePositiveInt(filter_input(INPUT_POST, 'item_id', FILTER_UNSAFE_RAW));
-        $qty = validateQuantity(filter_input(INPUT_POST, 'qty', FILTER_UNSAFE_RAW) ?? 1);
+        $rawItemId = $_POST['item_id'] ?? null;
+        $rawQty = $_POST['qty'] ?? '1';
+        $itemId = is_string($rawItemId) ? validatePositiveInt($rawItemId) : null;
+        $qty = is_string($rawQty) ? validateQuantity(trim($rawQty)) : null;
 
         if ($itemId === null || $qty === null) {
             setFlash('error', 'Të dhënat e artikullit ose sasia (1–50) nuk janë të vlefshme.');
             redirectTo($redirectTarget);
         }
 
-        $stmt = $pdo->prepare('SELECT id, name, price, image_path FROM menu_items WHERE id = ? AND is_available = 1 LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, name, price, image_path, is_available, stock_qty FROM menu_items WHERE id = ? LIMIT 1');
         $stmt->execute([$itemId]);
         $menuItem = $stmt->fetch();
 
-        if (!$menuItem) {
+        if (!$menuItem || (int) $menuItem['is_available'] !== 1) {
             setFlash('error', 'Ky artikull nuk gjendet ose nuk është aktualisht në dispozicion.');
             redirectTo($redirectTarget);
         }
 
+        $stockQty = (int) $menuItem['stock_qty'];
+        if ($stockQty <= 0) {
+            setFlash('error', 'Ky artikull nuk ka stok momentalisht.');
+            redirectTo($redirectTarget);
+        }
+
+        $maxAllowed = min(50, $stockQty);
+        $currentCart = getCartItems();
+        $existingQty = isset($currentCart[$itemId]) ? (int) ($currentCart[$itemId]['qty'] ?? 0) : 0;
+
+        if ($existingQty >= $maxAllowed) {
+            if ($stockQty < 50) {
+                setFlash('error', sprintf('Nuk mund të shtoni më shumë për «%s» (në dispozicion: %d copë).', $menuItem['name'], $stockQty));
+            } else {
+                setFlash('error', sprintf('Keni arritur sasinë maksimale (50 copë) për «%s».', $menuItem['name']));
+            }
+            redirectTo($redirectTarget);
+        }
+
+        $targetQty = $existingQty + $qty;
+        if ($targetQty > $maxAllowed) {
+            addToCart($menuItem, $maxAllowed - $existingQty);
+            if ($stockQty < 50) {
+                setFlash('info', sprintf('Sasia për «%s» u përshtat në %d copë në shportë (stoku i disponueshëm: %d copë).', $menuItem['name'], $maxAllowed, $stockQty));
+            } else {
+                setFlash('info', sprintf('Sasia për «%s» u përshtat në maksimumin prej 50 copë në shportë.', $menuItem['name']));
+            }
+            redirectTo($redirectTarget);
+        }
+
         addToCart($menuItem, $qty);
-        setFlash('success', sprintf('"%s" u shtua në shportë (%d copë).', $menuItem['name'], $qty));
+        setFlash('success', sprintf('«%s» u shtua në shportë (%d copë).', $menuItem['name'], $qty));
         redirectTo($redirectTarget);
     }
 
     if ($action === 'update') {
         $quantities = $_POST['quantities'] ?? [];
         if (is_array($quantities)) {
+            $currentCart = getCartItems();
+            $parsedUpdates = [];
             foreach ($quantities as $rawId => $rawQty) {
                 $itemId = validatePositiveInt($rawId);
-                if ($itemId === null) {
+                if ($itemId === null || !isset($currentCart[$itemId])) {
                     continue;
                 }
 
-                if (is_array($rawQty)) {
+                if (is_array($rawQty) || !is_string($rawQty)) {
                     setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
                     redirectTo('cart.php');
                 }
 
-                $parsedQty = filter_var(trim((string) $rawQty), FILTER_VALIDATE_INT);
-                if ($parsedQty === false) {
+                $parsedQty = filter_var(trim($rawQty), FILTER_VALIDATE_INT);
+                if ($parsedQty === false || $parsedQty < 0 || $parsedQty > 50) {
                     setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
                     redirectTo('cart.php');
                 }
 
+                $parsedUpdates[$itemId] = $parsedQty;
+            }
+
+            $dbItemsById = [];
+            if (!empty($parsedUpdates)) {
+                $ids = array_keys($parsedUpdates);
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                $stockStmt = $pdo->prepare(
+                    "SELECT id, name, is_available, stock_qty
+                     FROM menu_items
+                     WHERE id IN ({$placeholders})"
+                );
+                $stockStmt->execute($ids);
+                foreach ($stockStmt->fetchAll() as $row) {
+                    $dbItemsById[(int) $row['id']] = $row;
+                }
+            }
+
+            $warnings = [];
+            foreach ($parsedUpdates as $itemId => $parsedQty) {
                 if ($parsedQty === 0) {
                     removeCartItem($itemId);
                     continue;
                 }
 
-                $validQty = validateQuantity($parsedQty);
-                if ($validQty === null) {
-                    setFlash('error', 'Sasia e secilit artikull duhet të jetë midis 1 dhe 50.');
-                    redirectTo('cart.php');
+                $dbItem = $dbItemsById[$itemId] ?? null;
+                if (!$dbItem || (int) $dbItem['is_available'] !== 1) {
+                    $itemName = (string) ($currentCart[$itemId]['name'] ?? 'Artikulli');
+                    removeCartItem($itemId);
+                    $warnings[] = sprintf('«%s» nuk është më në dispozicion dhe u hoq nga shporta.', $itemName);
+                    continue;
                 }
-                updateCartItem($itemId, $validQty);
+
+                $stockQty = (int) $dbItem['stock_qty'];
+                if ($stockQty <= 0) {
+                    $warnings[] = sprintf('«%s» nuk ka stok momentalisht. Ju lutem hiqeni nga shporta.', $dbItem['name']);
+                    continue;
+                }
+
+                $maxAllowed = min(50, $stockQty);
+                if ($parsedQty > $maxAllowed) {
+                    updateCartItem($itemId, $maxAllowed);
+                    $warnings[] = sprintf(
+                        'Sasia për «%s» u përshtat në %d copë (në dispozicion: %d copë).',
+                        $dbItem['name'],
+                        $maxAllowed,
+                        $stockQty
+                    );
+                    continue;
+                }
+
+                updateCartItem($itemId, $parsedQty);
             }
-            setFlash('success', 'Shporta u përditësua me sukses.');
+
+            if (!empty($warnings)) {
+                setFlash('info', implode(' ', $warnings));
+            } else {
+                setFlash('success', 'Shporta u përditësua me sukses.');
+            }
         }
         redirectTo('cart.php');
     }
@@ -98,6 +178,39 @@ $pageTitle = 'Shporta';
 $cartItems = getCartItems();
 $cartTotal = getCartTotal();
 
+$cartDbById = [];
+$hasStockIssue = false;
+if (!empty($cartItems)) {
+    $cartIds = [];
+    foreach ($cartItems as $ci) {
+        $cid = validatePositiveInt($ci['id'] ?? 0);
+        if ($cid !== null) {
+            $cartIds[$cid] = $cid;
+        }
+    }
+    if (!empty($cartIds)) {
+        $placeholders = implode(',', array_fill(0, count($cartIds), '?'));
+        $cartDbStmt = $pdo->prepare(
+            "SELECT id, is_available, stock_qty
+             FROM menu_items
+             WHERE id IN ({$placeholders})"
+        );
+        $cartDbStmt->execute(array_values($cartIds));
+        foreach ($cartDbStmt->fetchAll() as $row) {
+            $cartDbById[(int) $row['id']] = $row;
+        }
+    }
+
+    foreach ($cartItems as $ci) {
+        $cid = (int) ($ci['id'] ?? 0);
+        $dbRow = $cartDbById[$cid] ?? null;
+        if (!$dbRow || (int) $dbRow['is_available'] !== 1 || (int) $dbRow['stock_qty'] <= 0 || (int) $ci['qty'] > (int) $dbRow['stock_qty']) {
+            $hasStockIssue = true;
+            break;
+        }
+    }
+}
+
 include __DIR__ . '/includes/header.php';
 ?>
 
@@ -107,6 +220,12 @@ include __DIR__ . '/includes/header.php';
         <p>Rishikoni artikujt tuaj dhe rregulloni sasitë para se të përfundoni porosinë.</p>
     </div>
 </section>
+
+<?php if ($hasStockIssue): ?>
+    <div class="alert alert-error">
+        Disa artikuj në shportë nuk kanë stok të mjaftueshëm ose nuk janë më në dispozicion. Ju lutem rregulloni sasitë ose hiqni artikujt përkatës para se të përfundoni porosinë.
+    </div>
+<?php endif; ?>
 
 <?php if (empty($cartItems)): ?>
     <div class="empty-state card">
@@ -126,14 +245,22 @@ include __DIR__ . '/includes/header.php';
                         <tr>
                             <th>Artikulli</th>
                             <th>Çmimi njësi</th>
-                            <th>Sasia (1–50)</th>
+                            <th>Sasia</th>
                             <th>Nëntotali</th>
                             <th>Veprimi</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($cartItems as $item): ?>
-                            <?php $subtotal = (float) $item['price'] * (int) $item['qty']; ?>
+                            <?php
+                            $itemId = (int) $item['id'];
+                            $itemQty = (int) $item['qty'];
+                            $subtotal = (float) $item['price'] * $itemQty;
+                            $dbRow = $cartDbById[$itemId] ?? null;
+                            $isAvailable = $dbRow && (int) $dbRow['is_available'] === 1;
+                            $stockQty = $dbRow ? (int) $dbRow['stock_qty'] : 0;
+                            $maxAllowed = min(50, max(1, $stockQty));
+                            ?>
                             <tr>
                                 <td>
                                     <div class="cart-item-cell">
@@ -142,22 +269,42 @@ include __DIR__ . '/includes/header.php';
                                              class="cart-thumb"
                                              loading="lazy"
                                              decoding="async">
-                                        <strong><?= e($item['name']) ?></strong>
+                                        <div>
+                                            <strong><?= e($item['name']) ?></strong>
+                                            <?php if (!$isAvailable): ?>
+                                                <br><span class="badge badge-cancelled">Jo aktiv</span>
+                                            <?php elseif ($stockQty <= 0): ?>
+                                                <br><span class="badge badge-cancelled">Pa stok</span>
+                                            <?php elseif ($itemQty > $stockQty): ?>
+                                                <br><span class="badge badge-pending">Në dispozicion: <?= e($stockQty) ?> copë</span>
+                                            <?php elseif ($stockQty <= 5): ?>
+                                                <br><span class="badge badge-pending">Edhe <?= e($stockQty) ?> në stok</span>
+                                            <?php endif; ?>
+                                        </div>
                                     </div>
                                 </td>
                                 <td><?= e(formatPrice($item['price'])) ?></td>
                                 <td>
-                                    <input type="number"
-                                           name="quantities[<?= e($item['id']) ?>]"
-                                           value="<?= e($item['qty']) ?>"
-                                           min="1"
-                                           max="50"
-                                           class="qty-input">
+                                    <?php if (!$isAvailable || $stockQty <= 0): ?>
+                                        <input type="number"
+                                               value="<?= e($itemQty) ?>"
+                                               min="0"
+                                               max="0"
+                                               class="qty-input"
+                                               disabled>
+                                    <?php else: ?>
+                                        <input type="number"
+                                               name="quantities[<?= e($itemId) ?>]"
+                                               value="<?= e($itemQty) ?>"
+                                               min="1"
+                                               max="<?= e($maxAllowed) ?>"
+                                               class="qty-input">
+                                    <?php endif; ?>
                                 </td>
                                 <td><strong><?= e(formatPrice($subtotal)) ?></strong></td>
                                 <td>
                                     <button type="submit"
-                                            form="remove-form-<?= e($item['id']) ?>"
+                                            form="remove-form-<?= e($itemId) ?>"
                                             class="btn btn-danger btn-sm">
                                         Hiq
                                     </button>

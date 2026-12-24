@@ -17,17 +17,29 @@ $orariJavor = getWeeklySchedule();
 $openStatus = isRestaurantOpen();
 $currentDateTimeSq = formatCurrentAlbanianDateTime();
 
-// Merr artikujt e disponueshëm përmes Stored Procedure dhe i grupon sipas kategorisë
+// Merr artikujt e disponueshëm me sasinë e stokut dhe i grupon sipas kategorisë
 $menuByCategory = [];
 $featuredItems = [];
 
-$stmt = $pdo->prepare('CALL sp_get_menu_by_category(?)');
-try {
-    $stmt->execute([0]);
-    $allItems = $stmt->fetchAll();
-} finally {
-    $stmt->closeCursor();
-}
+$stmt = $pdo->query(
+    'SELECT
+        m.id,
+        m.category_id,
+        c.name AS category_name,
+        c.type AS category_type,
+        m.name,
+        m.description,
+        m.price,
+        m.image_path,
+        m.is_available,
+        m.stock_qty,
+        m.created_at
+     FROM menu_items m
+     INNER JOIN categories c ON c.id = m.category_id
+     WHERE m.is_available = 1
+     ORDER BY c.id ASC, m.id ASC'
+);
+$allItems = $stmt->fetchAll();
 
 foreach ($allItems as $item) {
     $menuByCategory[$item['category_name']][] = $item;
@@ -101,6 +113,7 @@ include __DIR__ . '/includes/header.php';
     <?php else: ?>
         <div class="menu-grid">
             <?php foreach ($featuredItems as $item): ?>
+                <?php $stockQty = (int) $item['stock_qty']; ?>
                 <article class="menu-card">
                     <div class="menu-card-image">
                         <img src="<?= e(getMenuImageUrl($item['image_path'])) ?>"
@@ -108,6 +121,11 @@ include __DIR__ . '/includes/header.php';
                              loading="lazy"
                              decoding="async">
                         <span class="category-badge"><?= e($item['category_name']) ?></span>
+                        <?php if ($stockQty <= 0): ?>
+                            <span class="stock-badge stock-badge-out">Pa stok</span>
+                        <?php elseif ($stockQty <= 5): ?>
+                            <span class="stock-badge stock-badge-low">Edhe <?= e($stockQty) ?> në stok</span>
+                        <?php endif; ?>
                     </div>
                     <div class="menu-card-body">
                         <div class="menu-card-top">
@@ -115,14 +133,18 @@ include __DIR__ . '/includes/header.php';
                             <span class="price-tag"><?= e(formatPrice($item['price'])) ?></span>
                         </div>
                         <p class="menu-desc"><?= e($item['description']) ?></p>
-                        <form action="<?= e(url('cart.php')) ?>" method="post" class="add-cart-form">
-                            <?= csrfField() ?>
-                            <input type="hidden" name="action" value="add">
-                            <input type="hidden" name="item_id" value="<?= e($item['id']) ?>">
-                            <input type="hidden" name="qty" value="1">
-                            <input type="hidden" name="redirect" value="index.php">
-                            <button type="submit" class="btn btn-primary btn-block">Shto në shportë</button>
-                        </form>
+                        <?php if ($stockQty <= 0): ?>
+                            <button type="button" class="btn btn-secondary btn-block" disabled>Pa stok</button>
+                        <?php else: ?>
+                            <form action="<?= e(url('cart.php')) ?>" method="post" class="add-cart-form">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="action" value="add">
+                                <input type="hidden" name="item_id" value="<?= e($item['id']) ?>">
+                                <input type="hidden" name="qty" value="1">
+                                <input type="hidden" name="redirect" value="index.php">
+                                <button type="submit" class="btn btn-primary btn-block">Shto në shportë</button>
+                            </form>
+                        <?php endif; ?>
                     </div>
                 </article>
             <?php endforeach; ?>

@@ -118,31 +118,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $itemIds[$itemId] = $itemId;
             }
             $uniqueItemIds = array_values($itemIds);
+            sort($uniqueItemIds, SORT_NUMERIC);
 
             $pdo->beginTransaction();
 
-            // Verifikon disponueshmërinë dhe çmimet reale me një query të vetme të grupuar
+            // Verifikon disponueshmërinë, stokun dhe çmimet reale me kyçje deterministike (ORDER BY id ASC FOR UPDATE)
             $placeholders = implode(',', array_fill(0, count($uniqueItemIds), '?'));
             $itemsStmt = $pdo->prepare(
-                "SELECT id, name, price, is_available
+                "SELECT id, name, price, is_available, stock_qty
                  FROM menu_items
-                 WHERE id IN ({$placeholders})"
+                 WHERE id IN ({$placeholders})
+                 ORDER BY id ASC
+                 FOR UPDATE"
             );
             $itemsStmt->execute($uniqueItemIds);
             $dbItemsById = [];
+            $remainingStockById = [];
             foreach ($itemsStmt->fetchAll() as $row) {
-                $dbItemsById[(int) $row['id']] = $row;
+                $id = (int) $row['id'];
+                $dbItemsById[$id] = $row;
+                $remainingStockById[$id] = (int) $row['stock_qty'];
             }
 
             $verifiedItems = [];
+            $requestedQtyById = [];
             $calculatedTotal = 0.0;
 
             foreach ($cartEntries as $entry) {
-                $dbItem = $dbItemsById[$entry['id']] ?? null;
+                $entryId = $entry['id'];
+                $dbItem = $dbItemsById[$entryId] ?? null;
                 if (!$dbItem || (int) $dbItem['is_available'] !== 1) {
                     throw new OrderException(sprintf(
-                        'Artikulli "%s" nuk është më në dispozicion. Ju lutem përditësoni shportën.',
+                        'Artikulli «%s» nuk është më në dispozicion. Ju lutem përditësoni shportën.',
                         $entry['name']
+                    ));
+                }
+
+                $stockAvailable = (int) $dbItem['stock_qty'];
+                $requestedQtyById[$entryId] = ($requestedQtyById[$entryId] ?? 0) + $entry['qty'];
+                if ($stockAvailable <= 0) {
+                    throw new OrderException(sprintf(
+                        'Artikulli «%s» është pa stok momentalisht.',
+                        $dbItem['name']
+                    ));
+                }
+                if ($stockAvailable < $requestedQtyById[$entryId]) {
+                    throw new OrderException(sprintf(
+                        'Stoku i pamjaftueshëm për «%s» (në dispozicion: %d copë).',
+                        $dbItem['name'],
+                        $stockAvailable
                     ));
                 }
 
@@ -151,7 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $calculatedTotal += $subtotal;
 
                 $verifiedItems[] = [
-                    'id'       => (int) $dbItem['id'],
+                    'id'       => $entryId,
                     'name'     => (string) $dbItem['name'],
                     'price'    => $unitPrice,
                     'qty'      => $entry['qty'],
@@ -190,6 +214,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, subtotal)
                  VALUES (?, ?, ?, ?, ?, ?)'
             );
+            $deductStockStmt = $pdo->prepare(
+                'UPDATE menu_items
+                 SET stock_qty = stock_qty - ?
+                 WHERE id = ? AND stock_qty >= ?'
+            );
+            $stockMovementStmt = $pdo->prepare(
+                'INSERT INTO stock_movements
+                    (menu_item_id, user_id, order_id, movement_type, quantity_change, stock_before, stock_after, supplier_name, note)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)'
+            );
+
+            $currentUserId = (int) $_SESSION['user_id'];
             foreach ($verifiedItems as $vItem) {
                 $orderItemStmt->execute([
                     $orderCreatedId,
@@ -199,6 +235,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $vItem['qty'],
                     $vItem['subtotal'],
                 ]);
+
+                $itemId = $vItem['id'];
+                $qty = $vItem['qty'];
+                $stockBefore = $remainingStockById[$itemId];
+                $stockAfter = $stockBefore - $qty;
+
+                $deductStockStmt->execute([$qty, $itemId, $qty]);
+                if ($deductStockStmt->rowCount() !== 1) {
+                    throw new OrderException(sprintf(
+                        'Stoku i pamjaftueshëm për «%s». Ju lutem kontrolloni shportën dhe provoni përsëri.',
+                        $vItem['name']
+                    ));
+                }
+
+                $stockMovementStmt->execute([
+                    $itemId,
+                    $currentUserId,
+                    $orderCreatedId,
+                    'order_deduction',
+                    -$qty,
+                    $stockBefore,
+                    $stockAfter,
+                    'Porosia #' . $orderCreatedId,
+                ]);
+
+                $remainingStockById[$itemId] = $stockAfter;
             }
 
             // Përditëson emrin e skedarit të faturës brenda transaksionit (shkrimi në disk kryhet pas commit)

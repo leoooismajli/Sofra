@@ -248,6 +248,13 @@ code {
     transform: translateY(1px);
 }
 
+.btn:disabled,
+.btn[disabled] {
+    opacity: 0.62;
+    cursor: not-allowed;
+    transform: none;
+}
+
 .btn-primary {
     background: var(--accent);
     color: #ffffff;
@@ -596,6 +603,28 @@ code {
     border-radius: 999px;
     font-size: 0.76rem;
     font-weight: 600;
+}
+
+.stock-badge {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.7rem;
+    padding: 0.22rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(43, 37, 35, 0.16);
+}
+
+.stock-badge-out {
+    background: var(--red-text);
+    color: #ffffff;
+}
+
+.stock-badge-low {
+    background: var(--amber-bg);
+    color: var(--amber-text);
+    border: 1px solid #efd8a6;
 }
 
 .menu-card-body {
@@ -992,6 +1021,69 @@ textarea:focus {
 
 .stat-highlight {
     border-left: 4px solid var(--gold);
+}
+
+.stat-danger {
+    border-left: 4px solid var(--accent);
+}
+
+.stock-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+}
+
+.stock-quick-link {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.stock-quick-link:hover {
+    text-decoration: underline;
+}
+
+.stock-readonly-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.58rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-soft);
+    font-size: 0.9rem;
+}
+
+.stock-filter-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+}
+
+.stock-filter-field {
+    flex: 1;
+    min-width: 210px;
+}
+
+.stock-filter-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.stock-delta-pos {
+    color: var(--green-text);
+    font-weight: 700;
+}
+
+.stock-delta-neg {
+    color: var(--red-text);
+    font-weight: 700;
 }
 
 .stat-label {

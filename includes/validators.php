@@ -214,13 +214,109 @@ function validatePrice(mixed $price): ?float
  */
 function validatePositiveInt(mixed $id): ?int
 {
-    $valid = filter_var($id, FILTER_VALIDATE_INT, [
+    if (!is_int($id) && !is_string($id)) {
+        return null;
+    }
+
+    $value = is_string($id) ? trim($id) : $id;
+    $valid = filter_var($value, FILTER_VALIDATE_INT, [
         'options' => [
             'min_range' => 1,
         ],
     ]);
 
     return $valid === false ? null : $valid;
+}
+
+/**
+ * Validon sasinë e pranimit të mallit / furnizimit (1 deri në 1000 copë).
+ */
+function validateStockRestockQty(mixed $qty): ?int
+{
+    if (!is_int($qty) && !is_string($qty)) {
+        return null;
+    }
+
+    $value = is_string($qty) ? trim($qty) : $qty;
+    $valid = filter_var($value, FILTER_VALIDATE_INT, [
+        'options' => [
+            'min_range' => 1,
+            'max_range' => 1000,
+        ],
+    ]);
+
+    return $valid === false ? null : $valid;
+}
+
+/**
+ * Validon gjendjen e stokut (për stok fillestar ose rregullim manual: 0 deri në 10000 copë).
+ */
+function validateStockLevel(mixed $stock): ?int
+{
+    if (!is_int($stock) && !is_string($stock)) {
+        return null;
+    }
+
+    $value = is_string($stock) ? trim($stock) : $stock;
+    $valid = filter_var($value, FILTER_VALIDATE_INT, [
+        'options' => [
+            'min_range' => 0,
+            'max_range' => 10000,
+        ],
+    ]);
+
+    return $valid === false ? null : $valid;
+}
+
+/**
+ * Validon emrin opsional të furnitorit (maks. 120 karaktere pas pastrimit).
+ * Kthen '' nëse lihet bosh, ose null nëse është i pavlefshëm.
+ */
+function validateSupplierName(mixed $value): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $cleaned = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value);
+    if ($cleaned === null) {
+        return null;
+    }
+
+    $cleaned = trim($cleaned);
+    if (mb_strlen($cleaned, 'UTF-8') > 120) {
+        return null;
+    }
+
+    return $cleaned;
+}
+
+/**
+ * Validon shënimin / arsyen e lëvizjes së stokut (maks. 255 karaktere).
+ * Kur $required është true, kërkon së paku $minLength karaktere.
+ */
+function validateStockNote(mixed $value, bool $required = false, int $minLength = 3, int $maxLength = 255): ?string
+{
+    if (!is_string($value)) {
+        return null;
+    }
+
+    $cleaned = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value);
+    if ($cleaned === null) {
+        return null;
+    }
+
+    $cleaned = trim($cleaned);
+    $length = mb_strlen($cleaned, 'UTF-8');
+
+    if ($length > $maxLength) {
+        return null;
+    }
+    if ($required && $length < $minLength) {
+        return null;
+    }
+
+    return $cleaned;
 }
 
 /**

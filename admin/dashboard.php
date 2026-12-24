@@ -34,6 +34,14 @@ $pendingOrders = (int) $pdo->query("SELECT COUNT(*) FROM orders WHERE status = '
 $totalMenuItems = (int) $pdo->query('SELECT COUNT(*) FROM menu_items')->fetchColumn();
 $deliveredRevenue = (float) $pdo->query("SELECT COALESCE(SUM(total_price), 0) FROM orders WHERE status = 'E dorëzuar'")->fetchColumn();
 $totalAuditLogs = (int) $pdo->query('SELECT COUNT(*) FROM audit_log')->fetchColumn();
+$stockStatsRow = $pdo->query(
+    'SELECT
+        COALESCE(SUM(CASE WHEN is_available = 1 AND stock_qty <= 5 THEN 1 ELSE 0 END), 0) AS low_stock_count,
+        COALESCE(SUM(CASE WHEN is_available = 1 AND stock_qty = 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count
+     FROM menu_items'
+)->fetch() ?: ['low_stock_count' => 0, 'out_of_stock_count' => 0];
+$lowStockCount = (int) $stockStatsRow['low_stock_count'];
+$outOfStockCount = (int) $stockStatsRow['out_of_stock_count'];
 
 $recentOrdersStmt = $pdo->query(
     'SELECT id, customer_name, total_price, status, created_at
@@ -70,6 +78,14 @@ include __DIR__ . '/../includes/header.php';
         <span class="stat-label">Artikuj në Meny</span>
         <strong class="stat-value"><?= e($totalMenuItems) ?></strong>
         <a href="<?= e(url('admin/manage_menu.php')) ?>">Menaxho menynë →</a>
+    </div>
+    <div class="stat-card <?= $outOfStockCount > 0 ? 'stat-danger' : ($lowStockCount > 0 ? 'stat-highlight' : '') ?>">
+        <span class="stat-label">Stok i Ulët / Pa Stok</span>
+        <strong class="stat-value"><?= e($lowStockCount) ?></strong>
+        <?php if ($outOfStockCount > 0): ?>
+            <span class="muted-note">Pa stok: <?= e($outOfStockCount) ?></span>
+        <?php endif; ?>
+        <a href="<?= e(url('admin/manage_stock.php')) ?>">Stoku &amp; Furnizimi →</a>
     </div>
     <div class="stat-card">
         <span class="stat-label">Të hyra (E dorëzuar)</span>

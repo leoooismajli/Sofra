@@ -21,6 +21,7 @@ DROP PROCEDURE IF EXISTS `sp_get_user_orders`;
 DROP PROCEDURE IF EXISTS `sp_update_order_status`;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS `stock_movements`;
 DROP TABLE IF EXISTS `audit_log`;
 DROP TABLE IF EXISTS `order_items`;
 DROP TABLE IF EXISTS `orders`;
@@ -65,6 +66,7 @@ CREATE TABLE `menu_items` (
     `price` DECIMAL(10, 2) NOT NULL,
     `image_path` VARCHAR(255) DEFAULT NULL,
     `is_available` TINYINT(1) NOT NULL DEFAULT 1,
+    `stock_qty` INT UNSIGNED NOT NULL DEFAULT 20,
     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `idx_menu_category` (`category_id`),
@@ -131,6 +133,35 @@ CREATE TABLE `audit_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
+-- 7. Tabela e lëvizjeve të stokut (furnizime, zbritje nga porosi, rikthime, rregullime)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `stock_movements` (
+    `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `menu_item_id` INT UNSIGNED NOT NULL,
+    `user_id` INT UNSIGNED DEFAULT NULL,
+    `order_id` INT UNSIGNED DEFAULT NULL,
+    `movement_type` ENUM('restock', 'order_deduction', 'order_cancel_restore', 'adjustment') NOT NULL,
+    `quantity_change` INT NOT NULL,
+    `stock_before` INT UNSIGNED NOT NULL,
+    `stock_after` INT UNSIGNED NOT NULL,
+    `supplier_name` VARCHAR(120) DEFAULT NULL,
+    `note` VARCHAR(255) DEFAULT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_stock_movements_item_created` (`menu_item_id`, `created_at`),
+    KEY `idx_stock_movements_order` (`order_id`),
+    CONSTRAINT `fk_stock_movements_menu_item`
+        FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT `fk_stock_movements_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT `fk_stock_movements_order`
+        FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
 -- Të dhëna fillestare (Seed Data)
 -- Llogaritë demo:
 --   Admin:  admin@sofra.ks  / Admin123!
@@ -148,23 +179,23 @@ INSERT INTO `categories` (`id`, `name`, `type`) VALUES
 (5, 'Pije të Ngrohta', 'pije'),
 (6, 'Ëmbëlsira', 'ushqim');
 
-INSERT INTO `menu_items` (`id`, `category_id`, `name`, `description`, `price`, `image_path`, `is_available`) VALUES
-(1, 1, 'Tavë Kosi Tradicionale', 'Mish qengji i pjekur ngadalë me kos shtëpie dhe erëza aromatike në enë balte.', 7.50, 'tave-kosi.jpg', 1),
-(2, 1, 'Flija e Shtëpisë', 'Flija tradicionale me shtresa të pjekura në saç, e shërbyer me djathë të freskët dhe turshi.', 6.00, 'flija-e-shtepise.jpg', 1),
-(3, 1, 'Qebapë të Shtëpisë (10 copë)', 'Qebapë të përgatitur me mish viçi të zgjedhur, samun të ngrohtë, qepë dhe kajmak.', 5.50, 'qebape-te-shtepise.jpg', 1),
-(4, 1, 'Pleskavicë e Mbushur', 'Pleskavicë e pjekur në skarë qymyri, e mbushur me kaçkavall dhe shoqëruar me patate të pjekura.', 6.80, 'pleskavice-e-mbushur.jpg', 1),
-(5, 2, 'Pica Margherita', 'Brumë i freskët i fermentuar 24 orë, salcë domatesh San Marzano, mocarela dhe borzilok.', 5.00, 'pica-margherita.jpg', 1),
-(6, 2, 'Pica Sofra Speciale', 'Salcë domatesh, mocarela, suxhuk shtëpie, kërpudha të freskëta dhe speca të pjekur.', 7.20, 'pica-sofra-speciale.jpg', 1),
-(7, 2, 'Pica Proshutë & Kërpudha', 'Brumë krokant në furrë druri me salcë domatesh, mocarela, proshutë viçi dhe kërpudha.', 6.50, 'pica-proshute-kerpudha.jpg', 1),
-(8, 3, 'Sallatë Shope', 'Domate të freskëta, kastravecë, speca jeshilë, qepë e kuqe dhe djathë i bardhë i grirë.', 3.50, 'sallate-shope.jpg', 1),
-(9, 3, 'Sallatë Greke me Ullinj', 'Perime të freskëta të stinës me ullinj Kalamata, djathë feta, rigon dhe vaj ulliri ekstra të virgjër.', 4.20, 'sallate-greke.jpg', 1),
-(10, 4, 'Limonadë Shtëpie me Mente', 'Limon i shtrydhur i freskët me gjethe menteje dhe akull.', 2.20, 'limonade-me-mente.jpg', 1),
-(11, 4, 'Ujë Natyral / i Gazuar 0.5L', 'Shishe qelqi e ftohur nga burimet malore.', 1.20, 'uje-natyral-gazuar.jpg', 1),
-(12, 4, 'Lëng Molle i Freskët', 'Lëng natyral 100% prej mollëve vendore pa sheqer të shtuar.', 2.50, 'leng-molle.jpg', 1),
-(13, 5, 'Kafe Ekspres / Makiato', 'Përzierje arabika e pjekur fllad me shkumë të butë qumështi.', 1.50, 'kafe-ekspres-makiato.jpg', 1),
-(14, 5, 'Çaj Mali i Ngrohtë', 'Çaj bimor tradicional malor i shërbyer me limon dhe mjaltë.', 1.60, 'caj-mali.jpg', 1),
-(15, 6, 'Bakllava me Arra', 'Petë të holla të punuara me dorë, arra të grimcuara dhe sherbet të lehtë.', 3.20, 'bakllava-me-arra.jpg', 1),
-(16, 6, 'Trileçe e Freskët', 'Ëmbëlsirë e butë me tre lloje qumështi dhe shtresë karameli shtëpie.', 2.80, 'trilece.jpg', 1);
+INSERT INTO `menu_items` (`id`, `category_id`, `name`, `description`, `price`, `image_path`, `is_available`, `stock_qty`) VALUES
+(1, 1, 'Tavë Kosi Tradicionale', 'Mish qengji i pjekur ngadalë me kos shtëpie dhe erëza aromatike në enë balte.', 7.50, 'tave-kosi.jpg', 1, 18),
+(2, 1, 'Flija e Shtëpisë', 'Flija tradicionale me shtresa të pjekura në saç, e shërbyer me djathë të freskët dhe turshi.', 6.00, 'flija-e-shtepise.jpg', 1, 15),
+(3, 1, 'Qebapë të Shtëpisë (10 copë)', 'Qebapë të përgatitur me mish viçi të zgjedhur, samun të ngrohtë, qepë dhe kajmak.', 5.50, 'qebape-te-shtepise.jpg', 1, 25),
+(4, 1, 'Pleskavicë e Mbushur', 'Pleskavicë e pjekur në skarë qymyri, e mbushur me kaçkavall dhe shoqëruar me patate të pjekura.', 6.80, 'pleskavice-e-mbushur.jpg', 1, 22),
+(5, 2, 'Pica Margherita', 'Brumë i freskët i fermentuar 24 orë, salcë domatesh San Marzano, mocarela dhe borzilok.', 5.00, 'pica-margherita.jpg', 1, 30),
+(6, 2, 'Pica Sofra Speciale', 'Salcë domatesh, mocarela, suxhuk shtëpie, kërpudha të freskëta dhe speca të pjekur.', 7.20, 'pica-sofra-speciale.jpg', 1, 24),
+(7, 2, 'Pica Proshutë & Kërpudha', 'Brumë krokant në furrë druri me salcë domatesh, mocarela, proshutë viçi dhe kërpudha.', 6.50, 'pica-proshute-kerpudha.jpg', 1, 26),
+(8, 3, 'Sallatë Shope', 'Domate të freskëta, kastravecë, speca jeshilë, qepë e kuqe dhe djathë i bardhë i grirë.', 3.50, 'sallate-shope.jpg', 1, 25),
+(9, 3, 'Sallatë Greke me Ullinj', 'Perime të freskëta të stinës me ullinj Kalamata, djathë feta, rigon dhe vaj ulliri ekstra të virgjër.', 4.20, 'sallate-greke.jpg', 1, 20),
+(10, 4, 'Limonadë Shtëpie me Mente', 'Limon i shtrydhur i freskët me gjethe menteje dhe akull.', 2.20, 'limonade-me-mente.jpg', 1, 35),
+(11, 4, 'Ujë Natyral / i Gazuar 0.5L', 'Shishe qelqi e ftohur nga burimet malore.', 1.20, 'uje-natyral-gazuar.jpg', 1, 40),
+(12, 4, 'Lëng Molle i Freskët', 'Lëng natyral 100% prej mollëve vendore pa sheqer të shtuar.', 2.50, 'leng-molle.jpg', 1, 30),
+(13, 5, 'Kafe Ekspres / Makiato', 'Përzierje arabika e pjekur fllad me shkumë të butë qumështi.', 1.50, 'kafe-ekspres-makiato.jpg', 1, 40),
+(14, 5, 'Çaj Mali i Ngrohtë', 'Çaj bimor tradicional malor i shërbyer me limon dhe mjaltë.', 1.60, 'caj-mali.jpg', 1, 32),
+(15, 6, 'Bakllava me Arra', 'Petë të holla të punuara me dorë, arra të grimcuara dhe sherbet të lehtë.', 3.20, 'bakllava-me-arra.jpg', 1, 20),
+(16, 6, 'Trileçe e Freskët', 'Ëmbëlsirë e butë me tre lloje qumështi dhe shtresë karameli shtëpie.', 2.80, 'trilece.jpg', 1, 18);
 
 -- Porosi shembull për llogarinë e klientit demo
 INSERT INTO `orders` (`id`, `user_id`, `customer_name`, `phone`, `delivery_address`, `notes`, `total_price`, `status`, `receipt_file`, `created_at`) VALUES
